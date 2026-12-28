@@ -83,12 +83,17 @@ try {
     ['mp4-mp3', ['clip.mp4'], {}, /mp3/], ['wav-flac', ['tone.wav'], {}, /flac/], ['crop-audio', ['beep.wav'], {}, /Audio/],
     ['heic-jpg', ['IMG_0001.HEIC'], {}, /400x512/], ['png-webp', ['see through.png'], {}, /webp/], ['svg-png', ['logo.svg'], {}, /png/], ['avif-jpg', ['new.avif'], {}, /400x300/],
     ['jpg-pdf', ['photo.jpg', 'sideways.jpg'], {}, null], ['pdf-png', ['PDF'], { dpi: '100' }, /png/],
-    ['clean-privacy', ['private.jpg'], {}, /400x300/], ['clean-privacy', ['private.mp4'], {}, /h264/],
+    ['clean-privacy', ['private.jpg'], {}, /400x300/], ['clean-privacy', ['private.mp4'], {}, /h264/], ['clean-privacy', ['hdr photo.jpg'], {}, /400x300/], ['jpg-webp', ['two pictures.jpg'], {}, /3000x2000/],
     ['edit-video', ['halves.mp4'], {}, /h264/], ['resize-image', ['photo.jpg'], { method: 'plain', percent: 50 }, /200x150/],
     ['resize-image', ['small.jpg'], { method: 'ai', times: '2', model: 'fast' }, /400x300/], ['resize-image', ['small.jpg'], { method: 'ai', times: '4', model: 'best' }, /800x600/],
   ];
   fs.copyFileSync(f('clip 100% %03d é.mp4'), f('clip.mp4'));
   fs.writeFileSync(f('private.jpg'), withNotes(fs.readFileSync(f('photo.jpg'))));
+  // An HDR photo, and a photo with a second picture inside, as some cameras save them.
+  const photo = fs.readFileSync(f('photo.jpg')), note = Buffer.from('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"/>');
+  fs.writeFileSync(f('hdr photo.jpg'), Buffer.concat([photo.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, note.length + 2]), note, photo.subarray(2), photo]));
+  ff('-f', 'lavfi', '-i', 'nullsrc=s=3000x2000,geq=random(1)*255:128:128', '-frames:v', '1', '-pix_fmt', 'yuvj422p', '-q:v', '2', f('large.jpg'));
+  fs.writeFileSync(f('two pictures.jpg'), Buffer.concat([fs.readFileSync(f('large.jpg')), fs.readFileSync(f('large.jpg'))]));
   ff('-i', f('halves.mp4'), '-c', 'copy', '-metadata', 'location=+06.9271+079.8612/', '-metadata', 'creation_time=2026-12-20T10:00:00Z', '-metadata', 'artist=Jane Tester', f('private.mp4'));
   for (const [tool, names, options, want] of jobs) {
     if (stuck) break;
@@ -101,7 +106,7 @@ try {
       await cdp('DOM.setFileInputFiles', { nodeId, files: paths });
       await until(`items.size===${names.length}&&[...items.values()].every(i=>/ready|failed/.test(i.state))`, 60, 'the files to be checked');
       if (tool === 'edit-video' || tool === 'resize-image') { await until("document.getElementById('stage').classList.contains('ready')", 40, 'the preview'); await sleep(400); }
-      if (tool === 'clean-privacy') { await sleep(700); await shot(`${tool}${path.extname(names[0])}-before`); }
+      if (tool === 'clean-privacy') { await sleep(700); await shot(`${tool}${names[0].startsWith('hdr') ? '.hdr' : path.extname(names[0])}-before`); }
       await ev("document.getElementById('go').click()");
       await until("[...items.values()].every(i=>/done|failed/.test(i.state))", 240, 'the result');
       const bad = await ev("[...items.values()].map(i=>i.error).filter(Boolean).join('; ')");
@@ -120,7 +125,7 @@ try {
       }
       if (want && !want.test(describe(made[0]))) throw new Error(`the result is wrong: ${describe(made[0]).slice(-400)}`);
       console.log('ok   ', tool, options.model ? `AI ${options.model} ${options.times}x` : '', `${Date.now() - began} ms`);
-      if (/edit-video|resize-image|clean-privacy/.test(tool)) { await sleep(700); await shot(`${tool}${tool === 'clean-privacy' ? path.extname(names[0]) : ''}${options.model ? `-${options.model}` : ''}`); }
+      if (/edit-video|resize-image|clean-privacy/.test(tool)) { await sleep(700); await shot(`${tool}${tool !== 'clean-privacy' ? '' : names[0].startsWith('hdr') ? '.hdr' : path.extname(names[0])}${options.model ? `-${options.model}` : ''}`); }
     } catch (e) { problems.push(`${tool}: ${e.message}`); console.log('FAIL ', tool, e.message); await shot(`failed-${tool}`); }
   }
   if (stuck) throw new Error('the app froze');

@@ -21,7 +21,7 @@ class Found {
     if (!seen.some((s) => s.toLowerCase() === text.toLowerCase())) seen.push(text);
   }
   // Not private, but people should know before it goes.
-  hdr() { this.add('hdr', 'Goes too, so the photo may look less bright on HDR screens'); }
+  hdr() { this.add('hdr', 'May look less bright on HDR screens'); }
   // Also remembers the first full date, for copies that keep it.
   when(text) {
     this.add('when', day(text));

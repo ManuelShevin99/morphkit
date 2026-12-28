@@ -277,7 +277,11 @@ function endPending() {
 function status(i) {
   switch (i.state) {
     case 'opening': return 'Opening';
-    case 'ready': return i.media && i.media.found ? (i.media.found.length ? `${plural(i.media.found.length, 'private detail')} found` : 'Nothing private found') : size(i.bytes);
+    case 'ready': {
+      if (!i.media || !i.media.found) return size(i.bytes);
+      const n = i.media.found.filter((d) => d.id !== 'hdr').length; // HDR brightness isn't private
+      return n ? `${plural(n, 'private detail')} found` : 'Nothing private found';
+    }
     case 'queued': return 'Waiting its turn';
     case 'converting': return `${verbs()[1]} ${i.percent}%`;
     case 'done': return `${i.label ? `${i.label} · ${size(i.outBytes)}` : `${size(i.bytes)} to ${size(i.outBytes)}`}${i.elsewhere ? ` · in ${place(i.elsewhere)}` : ''}`;
