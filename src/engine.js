@@ -538,8 +538,8 @@ async function copyIn(item, hold, n) {
   return copy;
 }
 function dropAfter(item) { if (item.after) fs.rm(item.after, { force: true, maxRetries: 5, retryDelay: 200 }, () => {}); item.after = null; }
-// FFmpeg is told what a picture is. Left to guess, it takes some for video: a few cameras (Casio, for one)
-// save two pictures in one JPG.
+// FFmpeg is told what a picture is. Left to guess, it opens JPGs marked as able to hold several pictures
+// (every photo from a Casio EX-ZR200, and others) in a way that isn't on the list above, and refuses them.
 const READERS = { jpg: 'jpeg_pipe', png: 'png_pipe', bmp: 'bmp_pipe', tiff: 'tiff_pipe', psd: 'psd_pipe' };
 const input = (item, source) => [...SAFE_INPUT, ...(READERS[item.kind] ? ['-f', READERS[item.kind]] : []), '-i', source];
 

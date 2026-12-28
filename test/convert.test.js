@@ -226,12 +226,14 @@ test('every converter', parallel, async (t) => {
 });
 
 test('JPGs put together the way cameras do it', parallel, async (t) => {
-  // Some cameras (a Casio EX-ZR200, for one) save a second picture in the same file. It has to be large, or
-  // FFmpeg guesses right by itself and this proves nothing. The first half is red; the second picture is blue.
+  // Some cameras (a Casio EX-ZR200, for one) mark every photo as able to hold several pictures, and some hold
+  // two. The first half is red; the second picture is blue.
   const jpg = (name, look) => { ff('-f', 'lavfi', '-i', look, '-frames:v', '1', '-pix_fmt', 'yuvj422p', '-q:v', '2', f(name)); return fs.readFileSync(f(name)); };
   const large = jpg('large.jpg', "nullsrc=s=3000x2000,geq=r='if(lt(X,1500),255,random(1)*255)':g='if(lt(X,1500),0,random(2)*255)':b='if(lt(X,1500),0,random(3)*255)'"), blue = jpg('blue.jpg', 'color=blue:s=3000x2000');
   const mark = (code, body) => Buffer.concat([Buffer.from([0xff, code, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
-  const start = large.subarray(0, 2), rest = large.subarray(2), mpf = mark(0xe2, Buffer.from('MPF\0two pictures'));
+  const start = large.subarray(0, 2), rest = large.subarray(2), mpf = mark(0xe2, Buffer.from('MPF\0MM\0*\0\0\0\x08\0\x01\xb0\0\0\x07\0\0\0\x040100\0\0\0\0', 'latin1'));
+  const photo = fs.readFileSync(f('photo.jpg'));
+  fs.writeFileSync(f('casio.jpg'), Buffer.concat([photo.subarray(0, 2), mpf, photo.subarray(2), Buffer.alloc(4)]));
   fs.writeFileSync(f('two pictures.jpg'), Buffer.concat([start, mpf, rest, large, blue]));
   fs.writeFileSync(f('two small.jpg'), Buffer.concat([fs.readFileSync(f('photo.jpg')), fs.readFileSync(f('photo.jpg'))]));
   fs.writeFileSync(f('padded.jpg'), Buffer.concat([start, Buffer.from([0xff, 0xff, 0xff]), rest]));
@@ -239,7 +241,7 @@ test('JPGs put together the way cameras do it', parallel, async (t) => {
   fs.writeFileSync(f('zeros after.jpg'), Buffer.concat([large, Buffer.alloc(70000)]));
   const turned = fs.readFileSync(f('sideways.jpg'));
   fs.writeFileSync(f('padded sideways.jpg'), Buffer.concat([turned.subarray(0, 2), Buffer.from([0xff, 0xff]), turned.subarray(2)]));
-  const names = ['two pictures.jpg', 'two small.jpg', 'padded.jpg', 'cut off.jpg', 'zeros after.jpg'];
+  const names = ['casio.jpg', 'two pictures.jpg', 'two small.jpg', 'padded.jpg', 'cut off.jpg', 'zeros after.jpg'];
   const tools = { 'jpg-webp': {}, 'jpg-png': {}, 'jpg-pdf': { pages: 'each' }, 'resize-image': { percent: 50 }, 'clean-privacy': {} };
   await Promise.all(Object.entries(tools).map(([tool, options]) => t.test(tool, async () => {
     const r = await convert(tool, names, options); ok(r, names.length);

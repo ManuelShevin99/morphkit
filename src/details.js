@@ -81,7 +81,8 @@ function readExif(b, found) {
   const maker = tidy(text(main.get(0x10f))), model = tidy(text(main.get(0x110)));
   found.add('device', model.toLowerCase().startsWith(maker.toLowerCase()) ? model : `${maker} ${model}`);
   found.add('device', text(photo.get(0xa434)));
-  for (const tag of [0xa431, 0xa435]) found.add('serial', text(photo.get(tag)));
+  // Casio writes its serial number as plain bytes, which would show up as nonsense.
+  for (const tag of [0xa431, 0xa435]) { const serial = text(photo.get(tag)); found.add('serial', /[^\x20-\x7e]/.test(serial) ? 'Written in the camera’s own code' : serial); }
   for (const tag of [0x13b, 0x8298]) found.add('person', text(main.get(tag)));
   found.add('person', text(photo.get(0xa430)));
   found.add('person', wide(main.get(0x9c9d)));

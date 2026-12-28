@@ -180,6 +180,12 @@ test('damaged files are refused, never half cleaned', async () => {
     }
   }
 });
+test('a serial number that isn’t text', async () => {
+  const b = withNotes(fs.readFileSync(f('plain.jpg'))), at = b.indexOf('SN12345678');
+  Buffer.from('1013611249216333', 'hex').copy(b, at); b.fill(0, at + 8, at + 10);
+  fs.writeFileSync(f('casio.jpg'), b);
+  assert.equal((await check(f('casio.jpg'), { finds: PHONE })).found.serial, 'Written in the camera’s own code');
+});
 test('dates in file names', () => {
   assert.equal(dateInName('IMG_20261220_153012.jpg'), '20 Dec 2026'); assert.equal(dateInName('Screenshot 2026-12-20 at 9.png'), '20 Dec 2026');
   assert.equal(dateInName('invoice 120261220999.jpg'), ''); assert.equal(dateInName('holiday.jpg'), '');
