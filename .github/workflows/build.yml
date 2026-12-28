@@ -22,7 +22,7 @@ jobs:
           # The closest GitHub has to Windows 10.
           - { name: Windows-older, os: windows-2022, script: 'build:win' }
           - { name: Windows-Store, os: windows-latest, script: 'build:store-test' }
-          - { name: Mac-Apple-chip, os: macos-26, script: 'build:mac' }
+          - { name: Mac-Apple-chip, os: macos-15, script: 'build:mac' }
           - { name: Mac-Intel, os: macos-26-intel, script: 'build:mac' }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
