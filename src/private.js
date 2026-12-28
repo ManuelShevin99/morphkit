@@ -85,23 +85,25 @@ async function findNotes(file) {
 // A JPG goes into a PDF as it is, so its notes are blanked first, and anything hidden after the picture is
 // left out. A picture built in some unexpected way is used unchanged.
 function quietJpg(given) {
-  const b = Buffer.from(given);
+  const b = Buffer.from(given), parts = [];
+  let from = 0;
+  const upTo = (end) => new Uint8Array(Buffer.concat([...parts, b.subarray(from, end)]));
   for (let at = 2; at + 4 <= b.length;) {
     if (b[at] !== 0xff) return given;
     const mark = b[at + 1];
-    if (mark === 0xff) { at++; continue; }
-    if (mark === 0xd9) return new Uint8Array(b.subarray(0, at + 2));
+    if (mark === 0xff) { parts.push(b.subarray(from, at)); from = ++at; continue; } // padding some cameras add, which PDFs can't have
+    if (mark === 0xd9) return upTo(at + 2);
     if (mark === 0x01 || (mark >= 0xd0 && mark <= 0xd7)) { at += 2; continue; }
     let end = at + 2 + b.readUInt16BE(at + 2);
     if (end > b.length || end < at + 4) return given;
     const color = (mark === 0xe2 && b.toString('latin1', at + 4, at + 15) === 'ICC_PROFILE') || mark === 0xe0 || mark === 0xee;
     if (mark === 0xda) { // the picture itself, up to the next mark
       while (end + 1 < b.length && !(b[end] === 0xff && b[end + 1] !== 0 && !(b[end + 1] >= 0xd0 && b[end + 1] <= 0xd7))) end++;
-      if (end + 1 >= b.length) return new Uint8Array(b);
+      if (end + 1 >= b.length) return upTo(b.length);
     } else if (mark === 0xfe || (mark >= 0xe0 && mark <= 0xef && !color)) b.fill(0, at + 4, end);
     at = end;
   }
-  return new Uint8Array(b); // cut off before its end, but every note was seen
+  return upTo(b.length); // cut off before its end, but every note was seen
 }
 
 module.exports = { hiddenTags, forget, quietPng, quietJpg };

@@ -158,7 +158,7 @@ handle('choose-folder', async () => {
   return folder();
 });
 handle('add', (tool, files) => (Array.isArray(files) ? engine.add(tool, files.filter((f) => typeof f === 'string' && path.isAbsolute(f)).slice(0, 500)) : { added: 0, skipped: 0 }));
-handle('start', (tool, edits) => (byId.has(tool) ? engine.start(tool, settings.options[tool], folder(), edits) : 0));
+handle('start', (tool, edits) => (byId.has(tool) ? engine.start(tool, settings.options[tool], folder(), edits, Boolean(settings.folder) && folder() !== settings.folder) : 0));
 handle('again', (tool, id) => engine.again(tool, id));
 handle('weigh', (id, options) => engine.weigh(id, options));
 handle('prepare', (id) => engine.prepare(id));

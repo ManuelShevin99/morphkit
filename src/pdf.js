@@ -46,6 +46,7 @@ function picturesToPdf(work, { signal, onPercent }) {
 function orientation(b) {
   let at = 2;
   while (at + 10 < b.length && b[at] === 0xff) {
+    if (b[at + 1] === 0xff) { at++; continue; } // padding
     const size = b.readUInt16BE(at + 2);
     if (b[at + 1] === 0xe1 && b.toString('latin1', at + 4, at + 8) === 'Exif') {
       const tiff = at + 10;
@@ -60,6 +61,25 @@ function orientation(b) {
     at += 2 + size;
   }
   return 1;
+}
+
+// A moving PNG says so before its first picture. PDFs can only hold a still one.
+function moves(b) {
+  for (let at = 8; at + 12 <= b.length; at += b.readUInt32BE(at) + 12) { const type = b.toString('latin1', at + 4, at + 8); if (type === 'acTL') return true; if (type === 'IDAT') return false; }
+  return false;
+}
+
+// Whether a JPG can go into a PDF as it is: upright, and put together the plain way pdf-lib can read.
+function fitsPdf(b) {
+  if (orientation(b) !== 1) return false;
+  const quiet = Buffer.from(quietJpg(b));
+  for (let at = 2; at + 10 < quiet.length && quiet[at] === 0xff;) {
+    const mark = quiet[at + 1];
+    if (mark >= 0xc0 && mark <= 0xc2) return [1, 3, 4].includes(quiet[at + 9]);
+    if (mark < 0xc0 || (mark >= 0xd0 && mark <= 0xda)) return false;
+    at += 2 + quiet.readUInt16BE(at + 2);
+  }
+  return false;
 }
 
 // Runs in Windows PowerShell because that's where Windows offers its PDF reader.
@@ -154,4 +174,4 @@ function pdfToPictures(file, folder, dpi, { signal, onPage }) {
   });
 }
 
-module.exports = { picturesToPdf, pdfToPictures, orientation };
+module.exports = { picturesToPdf, pdfToPictures, fitsPdf, moves };

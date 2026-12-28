@@ -126,6 +126,7 @@ test('every converter', parallel, async (t) => {
       assert.deepEqual([b.readUInt32BE(b.readUInt32LE(18)), b.readUInt32LE(b.readUInt32LE(34))], [0x89504e47, 40]);
     }),
     job('svg-png', 'safety and saving (drawing is checked in the app)', async () => { ok(await convert('svg-png', ['logo.svg'])); assert.match((await convert('svg-png', ['page.svg'])).items[0].error, NOT_REAL); }),
+    job('clean-privacy', 'saves a clean copy (each kind of file has its own test)', async () => { const r = await convert('clean-privacy', ['clip 100% %03d é.mp4', 'sideways.jpg', 'IMG_0001.HEIC', 'really webp.jpg']); ok(r, 4); assert.deepEqual(r.files.map((x) => path.basename(x)).sort(), ['IMG_0001 (clean).heic', 'clip 100% %03d é (clean).mp4', 'really webp (clean).webp', 'sideways (clean).jpg']); }),
     job('png-pdf', 'one PDF', async () => { ok(await convert('png-pdf', ['shot 50%d.png', 'see through.png'])); }),
     job('heic-pdf', 'one PDF, then exact pictures', async () => {
       const r = await convert('heic-pdf', ['IMG_0001.HEIC']); ok(r);
@@ -220,8 +221,70 @@ test('every converter', parallel, async (t) => {
     job('pdf-jpg', 'explains a damaged PDF', async () => { fs.writeFileSync(f('bad.pdf'), '%PDF-1.7\nnothing here'); const r = await convert('pdf-jpg', ['bad.pdf']); assert.match(r.items[0].error, /damaged/); }),
   ]);
   assert.deepEqual(TOOLS.map((x) => x.id).filter((id) => !done.has(id)), [], 'every tool is tested');
-  assert.equal(TOOLS.length, 51);
-  assert.equal(new Set(TOOLS.map((x) => x.id)).size, 51);
+  assert.equal(TOOLS.length, 52);
+  assert.equal(new Set(TOOLS.map((x) => x.id)).size, 52);
+});
+
+test('JPGs put together the way cameras do it', parallel, async (t) => {
+  // Some cameras (a Casio EX-ZR200, for one) mark every photo as able to hold several pictures, and some hold
+  // two. The first half is red; the second picture is blue.
+  const jpg = (name, look) => { ff('-f', 'lavfi', '-i', look, '-frames:v', '1', '-pix_fmt', 'yuvj422p', '-q:v', '2', f(name)); return fs.readFileSync(f(name)); };
+  const large = jpg('large.jpg', "nullsrc=s=3000x2000,geq=r='if(lt(X,1500),255,random(1)*255)':g='if(lt(X,1500),0,random(2)*255)':b='if(lt(X,1500),0,random(3)*255)'"), blue = jpg('blue.jpg', 'color=blue:s=3000x2000');
+  const mark = (code, body) => Buffer.concat([Buffer.from([0xff, code, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
+  const start = large.subarray(0, 2), rest = large.subarray(2), mpf = mark(0xe2, Buffer.from('MPF\0MM\0*\0\0\0\x08\0\x01\xb0\0\0\x07\0\0\0\x040100\0\0\0\0', 'latin1'));
+  const photo = fs.readFileSync(f('photo.jpg'));
+  fs.writeFileSync(f('casio.jpg'), Buffer.concat([photo.subarray(0, 2), mpf, photo.subarray(2), Buffer.alloc(4)]));
+  fs.writeFileSync(f('two pictures.jpg'), Buffer.concat([start, mpf, rest, large, blue]));
+  fs.writeFileSync(f('two small.jpg'), Buffer.concat([fs.readFileSync(f('photo.jpg')), fs.readFileSync(f('photo.jpg'))]));
+  fs.writeFileSync(f('padded.jpg'), Buffer.concat([start, Buffer.from([0xff, 0xff, 0xff]), rest]));
+  fs.writeFileSync(f('cut off.jpg'), large.subarray(0, -2));
+  fs.writeFileSync(f('zeros after.jpg'), Buffer.concat([large, Buffer.alloc(70000)]));
+  const turned = fs.readFileSync(f('sideways.jpg'));
+  fs.writeFileSync(f('padded sideways.jpg'), Buffer.concat([turned.subarray(0, 2), Buffer.from([0xff, 0xff]), turned.subarray(2)]));
+  const names = ['casio.jpg', 'two pictures.jpg', 'two small.jpg', 'padded.jpg', 'cut off.jpg', 'zeros after.jpg'];
+  const tools = { 'jpg-webp': {}, 'jpg-png': {}, 'jpg-pdf': { pages: 'each' }, 'resize-image': { percent: 50 }, 'clean-privacy': {} };
+  await Promise.all(Object.entries(tools).map(([tool, options]) => t.test(tool, async () => {
+    const r = await convert(tool, names, options); ok(r, names.length);
+    const two = r.files.find((x) => path.basename(x).startsWith('two pictures'));
+    if (tool !== 'jpg-pdf') color(two, 100, 100, [254, 0, 0]);
+    if (tool === 'jpg-png' || tool === 'jpg-webp') assert.match(describe(two), /3000x2000/);
+  })));
+  const { items } = await convert('resize-image', ['two pictures.jpg'], { percent: 50 });
+  assert.deepEqual([items[0].media.width, items[0].media.height], [3000, 2000]);
+  const pages = await convert('jpg-pdf', ['padded sideways.jpg']); ok(pages);
+  assert.match(fs.readFileSync(pages.files[0], 'latin1'), /Width 300[\s\S]*Height 400|Height 400[\s\S]*Width 300/, 'turned upright');
+});
+
+test('song details, moving pictures, very long pictures and a missing folder', parallel, async (t) => {
+  await Promise.all([
+    t.test('OGG and OPUS keep the title, artist and album', async () => {
+      const tags = ['-metadata', 'title=My Song', '-metadata', 'artist=The Band', '-metadata', 'album=Hits'];
+      ff('-i', f('beep.wav'), ...tags, '-c:a', 'libvorbis', f('tags.ogg')); ff('-i', f('beep.wav'), ...tags, '-c:a', 'libopus', f('tags.opus'));
+      for (const [tool, name, options] of [['ogg-mp3', 'tags.ogg'], ['opus-mp3', 'tags.opus'], ['crop-audio', 'tags.ogg', { format: 'mp3' }], ['crop-audio', 'tags.ogg'], ['crop-audio', 'tags.opus', { format: 'm4a' }]]) {
+        const r = await convert(tool, [name], options); ok(r);
+        for (const word of ['My Song', 'The Band', 'Hits']) assert.ok(r.text.includes(word), `${tool} ${name}: ${word}`);
+      }
+    }),
+    t.test('a moving PNG goes into a PDF as a still one', async () => {
+      ff('-f', 'lavfi', '-i', 'testsrc2=s=200x100:d=1', '-f', 'apng', f('moving.png'));
+      ok(await convert('png-pdf', ['moving.png', 'see through.png']));
+    }),
+    t.test('a picture too long for WEBP is explained', async () => {
+      ff('-f', 'lavfi', '-i', 'testsrc2=s=40x17000', '-frames:v', '1', f('long.png'));
+      assert.match((await convert('png-webp', ['long.png'])).items[0].error, /16,383/);
+      assert.match((await convert('resize-image', ['long.png'], { percent: 100, format: 'webp' })).items[0].error, /16,383/);
+    }),
+    t.test('people are told when their folder was gone', async () => {
+      for (const lost of [true, false]) {
+        const engine = new Engine({ ffmpeg: FFMPEG }), out = path.join(dir, `lost-${lost}`), state = (want) => new Promise((done) => engine.on('item', (i) => { if (i.state === want) done(i); }));
+        const ready = state('ready'); engine.add('jpg-png', [f('photo.jpg')]); await ready;
+        const done = state('done'); engine.start('jpg-png', {}, out, null, lost);
+        const item = await done;
+        assert.deepEqual([item.elsewhere, item.lost], [lost ? out : '', lost]);
+        engine.shutdown();
+      }
+    }),
+  ]);
 });
 
 test('sizes and edits are always possible ones', () => {
