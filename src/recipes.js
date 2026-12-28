@@ -5,7 +5,7 @@ const { frame, scaled, fadeTime, percentOf } = require('./renderer/shape');
 // Reads what FFmpeg prints about a file.
 function parseProbe(text) {
   const time = /Duration: (\d+):(\d+):([\d.]+)/.exec(text);
-  const info = { duration: time ? time[1] * 3600 + time[2] * 60 + +time[3] : 0, video: null, audio: null, subs: [], cover: null };
+  const info = { duration: time ? time[1] * 3600 + time[2] * 60 + +time[3] : 0, video: null, audio: null, subs: [], cover: null, ogg: /^Input #0, ogg/m.test(text) };
   let videoIndex = -1, subIndex = -1, last = null;
   for (const line of text.split(/\r?\n/)) {
     const m = /^\s*Stream #0:\d+.*?: (Video|Audio|Subtitle): (\w+)(.*)$/.exec(line);
@@ -125,9 +125,11 @@ function toLook(info, sound) {
     '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '25', '-g', '15', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-sn', '-dn', '-movflags', '+faststart'];
 }
 
+// OGG and OPUS files keep the title and artist with the sound itself, not with the file.
+const songNotes = (info) => ['-map_metadata', info.ogg ? '0:s:a:0' : '0'];
 function toAudio(info, tool, o) {
   const args = ['-map', '0:a:0'];
-  const rest = ['-map_metadata', '0', '-sn', '-dn'];
+  const rest = [...songNotes(info), '-sn', '-dn'];
   if (tool.to === 'WAV') return [...args, '-c:a', `pcm_s${o.depth}le`, ...rest];
   if (tool.to === 'FLAC') return [...args, '-c:a', 'flac', '-compression_level', '8', ...rest];
   if (tool.to === 'OGG') return [...args, '-c:a', 'libvorbis', '-q:a', o.level, ...rest];
@@ -197,7 +199,7 @@ function toCrop(info, o, edit, type, media) {
     wav: ['-c:a', /^pcm_(s16|s24|s32|f32)le$/.test(codec) ? codec : codec === 'flac' || codec === 'alac' ? 'pcm_s24le' : 'pcm_s16le'],
     flac: ['-c:a', 'flac', '-compression_level', '8'], ogg: ['-c:a', 'libvorbis', '-q:a', '7'], opus: ['-c:a', 'libopus', '-b:a', '160k'],
   }[type];
-  return { length, args: [...args, ...save, '-map_metadata', '0', '-sn', '-dn'] };
+  return { length, args: [...args, ...save, ...songNotes(info), '-sn', '-dn'] };
 }
 
 // A GIF needs two runs: the first picks the best 256 colors, the second draws with them.
@@ -220,6 +222,7 @@ function explain(log) {
   if (/No space left|ENOSPC/i.test(log)) return 'Your disk is full. Free up some space, then try again.';
   if (/Permission denied|EACCES|EPERM|ENOENT/i.test(log)) return 'MorphKit was stopped from saving in this folder. Choose a different one.';
   if (/EBUSY|being used by another process/i.test(log)) return 'Another program is using this file. Close it there, then try again.';
+  if (/enc:libwebp\b.*Error encoding/i.test(log)) return 'WEBP pictures can’t be more than 16,383 pixels wide or high. Choose another format, or make this picture smaller first.';
   if (/password|protected/i.test(log)) return 'This PDF has a password. Remove the password, then try again.';
   if (/Invalid data|moov atom not found|could not find codec|End of file|corrupt/i.test(log)) return 'This file is damaged or incomplete, so it can’t be converted.';
   return 'This file couldn’t be converted. It may use a format MorphKit doesn’t know.';

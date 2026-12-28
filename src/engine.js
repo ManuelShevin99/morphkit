@@ -7,11 +7,13 @@ const path = require('node:path');
 const os = require('node:os');
 const { byId, cleanOptions, cleanEdit } = require('./tools');
 const { scaled, percentOf, tooLarge } = require('./renderer/shape');
-const { kindOf, kindFits } = require('./kinds');
+const { kindOf, kindFits, KINDS } = require('./kinds');
 const { place, freePath, safeName } = require('./files');
 const { parseProbe, toVideo, toAudio, toPicture, toGif, toEdit, fromPixels, toCrop, croppedType, toLook, toSize, resizedType, explain } = require('./recipes');
 const { hiddenTags, forget, quietPng } = require('./private');
-const { picturesToPdf, pdfToPictures, orientation } = require('./pdf');
+const { inspect, clean } = require('./privacy');
+const { dateInName } = require('./details');
+const { picturesToPdf, pdfToPictures, fitsPdf, moves } = require('./pdf');
 
 const HOLD = '.morph-';
 const HELD = /^.*[\\/](\.morph-|in-|weigh-)[A-Za-z0-9]{6}[\\/]/; // the folders MorphKit works in
@@ -57,8 +59,8 @@ class Engine extends EventEmitter {
   }
 
   view(item) {
-    const { id, tool, name, bytes, state, percent, error, outBytes, label, media, after, elsewhere } = item;
-    return { id, tool, name, bytes, state, percent, error, outBytes, label, media, elsewhere, compare: Boolean(after) };
+    const { id, tool, name, bytes, state, percent, error, outBytes, label, media, after, elsewhere, lost } = item;
+    return { id, tool, name, bytes, state, percent, error, outBytes, label, media, elsewhere, lost, compare: Boolean(after) };
   }
   change(item, values) {
     if (this.items.get(item.id) !== item) return;
@@ -127,6 +129,12 @@ class Engine extends EventEmitter {
       if (!info.audio) throw new Problem('There’s no sound in this file.');
       return this.listen(item.path, item.stop);
     }
+    if (studio === 'privacy') {
+      const found = await inspect(item.path, item.kind), dated = dateInName(item.name);
+      if (dated) found.push({ id: 'name', name: 'File name', value: `Contains the date ${dated}` });
+      await this.glance(item);
+      return { found, video: item.kind === 'mp4' };
+    }
     fs.mkdirSync(this.looks, { recursive: true });
     const hold = fs.mkdtempSync(path.join(this.looks, 'in-'));
     try {
@@ -145,6 +153,17 @@ class Engine extends EventEmitter {
       const { width: w, height: h } = full, { width: a, height: b } = look;
       return Math.abs(a / b - w / h) <= Math.abs(a / b - h / w) && !(w === h) ? full : { width: h, height: w };
     } finally { fs.rm(hold, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }, () => {}); }
+  }
+  // A small picture of the file, to recognize it by. It can be cleaned without one.
+  async glance(item) {
+    fs.mkdirSync(this.looks, { recursive: true });
+    const hold = fs.mkdtempSync(path.join(this.looks, 'in-')), look = path.join(this.looks, `${item.id}.png`);
+    try {
+      const video = item.kind === 'mp4', source = video ? item.path : await copyIn(item, hold, 0);
+      // iPhone photos arrive in tiles, which FFmpeg can't join and shrink at once.
+      await this.ffmpegRun([...input(item, source), '-frames:v', '1', ...(item.kind === 'heic' ? [] : ['-vf', "scale='min(1200,iw)':-1"]), look], { stop: item });
+      item.look = look;
+    } catch (e) { if (!item.stop.signal.aborted) console.error(String(e.message).slice(-400)); fs.rm(look, { force: true }, () => {}); } finally { fs.rm(hold, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }, () => {}); }
   }
   // Listens to the whole sound once: its true length, and how loud each moment is, for drawing.
   listen(file, stop) {
@@ -219,7 +238,7 @@ class Engine extends EventEmitter {
   // Makes a copy the window can play. -> true when there is one.
   async prepare(id) {
     const item = this.items.get(id);
-    if (!item || !item.media || byId.get(item.tool).studio === 'image') return false;
+    if (!item || !item.media || !/^(video|audio)$/.test(byId.get(item.tool).studio)) return false;
     const sound = byId.get(item.tool).studio === 'audio';
     item.preparing ||= (async () => {
       const file = path.join(this.looks, `${id}.${sound ? 'm4a' : 'mp4'}`);
@@ -241,11 +260,12 @@ class Engine extends EventEmitter {
     const item = this.items.get(id);
     if (!item || !item.media) return null;
     if (after) return item.after || null;
-    return item.look || (byId.get(item.tool).studio !== 'image' ? item.path : null);
+    return item.look || (/^(video|audio)$/.test(byId.get(item.tool).studio) ? item.path : null);
   }
 
   /* ---------- Converting ---------- */
-  start(toolId, options, folder, edits) {
+  // lost: the folder that was chosen is gone, such as on a USB stick, and this is another one.
+  start(toolId, options, folder, edits, lost = false) {
     const tool = byId.get(toolId);
     if (!tool) return 0;
     const items = [...this.items.values()].filter((i) => i.tool === toolId && (i.state === 'ready' || (i.state === 'failed' && i.kind)));
@@ -256,7 +276,7 @@ class Engine extends EventEmitter {
     for (const group of groups) {
       const stop = new AbortController();
       for (const item of group) { item.stop = stop; item.group = group; this.change(item, { state: 'queued', percent: 0, error: '' }); }
-      this.work.push({ tool, options: chosen, folder, items: group, stop });
+      this.work.push({ tool, options: chosen, folder, lost, items: group, stop });
     }
     this.pump();
     return items.length;
@@ -303,11 +323,13 @@ class Engine extends EventEmitter {
       stop.signal.throwIfAborted();
       // The result must really be what was asked for before it's saved.
       const made0 = path.extname(made[0]).slice(1);
-      const want = tool.studio === 'image' ? made0 : tool.studio === 'audio' ? { mp3: 'mpa', m4a: 'mp4', opus: 'ogg' }[made0] || made0 : { MP4: 'mp4', MOV: 'mp4', WEBM: 'mkv', MKV: 'mkv', MP3: 'mpa', M4A: 'mp4' }[tool.to] || tool.to.toLowerCase();
+      const want = tool.studio === 'privacy' ? items[0].kind : tool.studio === 'image' ? made0 : tool.studio === 'audio' ? { mp3: 'mpa', m4a: 'mp4', opus: 'ogg' }[made0] || made0 : { MP4: 'mp4', MOV: 'mp4', WEBM: 'mkv', MKV: 'mkv', MP3: 'mpa', M4A: 'mp4' }[tool.to] || tool.to.toLowerCase();
       for (const file of made) if ((await kindOf(file)) !== want) throw new Error('corrupt');
-      for (const file of made) if (/\.(png|ico)$/.test(file)) await quietPng(file);
-      const ending = !tool.studio ? '' : tool.studio === 'video' ? ' (edited)' : tool.studio === 'audio' ? ' (cropped)' : ` (${items[0].newSize})`;
-      const base = safeName(path.basename(items[0].path, path.extname(items[0].path))) + ending;
+      // The Privacy cleaner has already seen to its own, and kept which way up the picture goes.
+      if (tool.studio !== 'privacy') for (const file of made) if (/\.(png|ico)$/.test(file)) await quietPng(file);
+      const ending = !tool.studio ? '' : tool.studio === 'video' ? ' (edited)' : tool.studio === 'audio' ? ' (cropped)' : tool.studio === 'privacy' ? ' (clean)' : ` (${items[0].newSize})`;
+      // A new name says nothing about when or where the file was made.
+      const base = options.name === 'new' ? `${items[0].media.video ? 'Video' : 'Photo'} ${crypto.randomBytes(4).toString('hex')}` : safeName(path.basename(items[0].path, path.extname(items[0].path))) + ending;
       const outBytes = made.reduce((sum, f) => sum + fs.statSync(f).size, 0);
       let output;
       while (!output) {
@@ -321,10 +343,10 @@ class Engine extends EventEmitter {
           this.turnedAway(homes, e);
         }
       }
-      items.forEach((i) => { i.output = output; i.elsewhere = homes[0] === job.folder ? '' : homes[0]; });
+      items.forEach((i) => { i.output = output; i.elsewhere = homes[0] === job.folder && !job.lost ? '' : homes[0]; i.lost = job.lost; });
       items.forEach((i, n) => this.change(i, {
         state: 'done', percent: 100, outBytes,
-        label: made.length > 1 ? `${made.length} pictures` : items.length > 1 ? `Page ${n + 1} of ${items.length}` : i.newSize ? i.newSize.replace('x', ' × ') : '',
+        label: made.length > 1 ? `${made.length} pictures` : items.length > 1 ? `Page ${n + 1} of ${items.length}` : i.newSize ? i.newSize.replace('x', ' × ') : tool.studio === 'privacy' ? 'Clean' : '',
       }));
     } catch (e) {
       if (stop.signal.aborted) all({ state: 'ready', percent: 0 });
@@ -376,13 +398,14 @@ class Engine extends EventEmitter {
     if (tool.to === 'PDF') {
       const pictures = [];
       for (const [n, one] of items.entries()) {
-        // Most pictures go in untouched. Sideways photos, WEBP and HEIC are redrawn first.
-        const untouched = one.kind === 'png' || (one.kind === 'jpg' && orientation(fs.readFileSync(one.path)) === 1);
+        // Most pictures go in untouched. Sideways or unusual photos, moving PNGs, WEBP and HEIC are redrawn first.
+        const still = /^(png|webp)$/.test(one.kind); // may be see-through, so it's redrawn as a PNG
+        const untouched = (one.kind === 'png' && !moves(fs.readFileSync(one.path))) || (one.kind === 'jpg' && fitsPdf(fs.readFileSync(one.path)));
         if (untouched) pictures.push(one.path);
         else {
           const source = await copyIn(one, hold, n);
-          const flat = path.join(hold, `flat-${n}.${one.kind === 'webp' ? 'png' : 'jpg'}`);
-          await this.ffmpegRun([...input(one, source), ...(one.kind === 'webp' ? ['-frames:v', '1'] : toPicture({ to: 'JPG' }, { quality: 'best' }, one.kind)), flat], { stop });
+          const flat = path.join(hold, `flat-${n}.${still ? 'png' : 'jpg'}`);
+          await this.ffmpegRun([...input(one, source), ...(still ? ['-frames:v', '1'] : toPicture({ to: 'JPG' }, { quality: 'best' }, one.kind)), flat], { stop });
           pictures.push(flat);
         }
         report(((n + 1) / items.length) * 40);
@@ -395,6 +418,12 @@ class Engine extends EventEmitter {
       report(20);
       await fs.promises.writeFile(out, await this.drawSvg(await fs.promises.readFile(item.path), Number(options.side) || 0, stop.signal));
       return [out];
+    }
+    if (tool.studio === 'privacy') {
+      const own = path.extname(item.path).toLowerCase(), made = path.join(hold, `out${KINDS[own] === item.kind ? own : `.${item.kind}`}`);
+      const left = await clean(item.path, item.kind, made, options, { signal: stop.signal, onPercent: report });
+      if (left.length) throw new Problem('Some private details couldn’t be removed, so nothing was saved.');
+      return [made];
     }
     if (tool.studio === 'image') {
       dropAfter(item);
@@ -509,7 +538,10 @@ async function copyIn(item, hold, n) {
   return copy;
 }
 function dropAfter(item) { if (item.after) fs.rm(item.after, { force: true, maxRetries: 5, retryDelay: 200 }, () => {}); item.after = null; }
-const input = (item, source) => [...SAFE_INPUT, '-i', source];
+// FFmpeg is told what a picture is. Left to guess, it takes some for video: a few cameras (Casio, for one)
+// save two pictures in one JPG.
+const READERS = { jpg: 'jpeg_pipe', png: 'png_pipe', bmp: 'bmp_pipe', tiff: 'tiff_pipe', psd: 'psd_pipe' };
+const input = (item, source) => [...SAFE_INPUT, ...(READERS[item.kind] ? ['-f', READERS[item.kind]] : []), '-i', source];
 
 // Holding folders are normally removed right away; these are ones left by a crash or power cut.
 function sweep(folder) {
