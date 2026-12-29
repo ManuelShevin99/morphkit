@@ -23,8 +23,8 @@ const size = (n) => (n < 1000 ? `${n} bytes` : n < 999500 ? `${Math.round(n / 10
 const extension = (name) => (/\.[^.]+$/.exec(name) || [''])[0].toLowerCase();
 const accepts = (t, file) => t.accept.includes(extension(file.name));
 const mine = () => [...items.values()].filter((i) => i.tool === tool.id);
-// An editor names its own work, and enlarging with AI is a different job from resizing.
-const verbs = () => (tool.studio === 'image' && settings.options[tool.id].method === 'ai' ? ['Upscale', 'Upscaling'] : [tool.does || 'Convert', tool.doing || 'Converting']);
+// An editor names its own work, and enlarging with AI or changing shape is a different job from resizing.
+const verbs = () => (tool.studio === 'image' && settings.options[tool.id].method !== 'plain' ? { ai: ['Upscale', 'Upscaling'], shape: ['Export', 'Exporting'] }[settings.options[tool.id].method] : [tool.does || 'Convert', tool.doing || 'Converting']);
 const busy = (i) => i.state === 'queued' || i.state === 'converting';
 
 let toastTimer;
@@ -191,7 +191,7 @@ function drawOptions() {
       const words = o.choices[i].hint || '';
       if (byHand && chosen[o.id] !== o.choices[i].id && tool.studio) {
         chosen[o.id] = o.choices[i].id;
-        if (o.id === 'shape') for (const edit of edits.values()) edit.box = null; // each video starts from its middle again
+        if (o.id === 'shape') for (const i of mine()) if (edits.has(i.id)) edits.get(i.id).box = null; // each one starts from its middle again
         refit(); layout(); drawBench(); touched();
       }
       if (byHand) { chosen[o.id] = o.choices[i].id; keepOptions(); if (hint.textContent !== words) blend(hint, () => { hint.textContent = words; }); } else hint.textContent = words;
@@ -335,7 +335,7 @@ function drawBench() {
   const count = (state) => list.filter((i) => i.state === state).length;
   const working = list.filter(busy), ready = count('ready'), opening = count('opening'), done = count('done');
   $('bench').classList.toggle('has-files', list.length > 0);
-  $('drop-title').textContent = list.length ? 'Add more files' : `Drop ${tool.studio ? { image: 'pictures', video: 'videos', audio: 'audio files', privacy: 'photos or videos' }[tool.studio] : `${tool.from} files`} here`;
+  $('drop-title').textContent = list.length ? 'Add more files' : `Drop ${tool.studio ? { image: 'pictures', video: 'videos', audio: 'audio files', privacy: 'photos or videos' }[tool.studio] : tool.from === 'Video' ? 'videos' : `${tool.from} files`} here`;
   const go = $('go');
   const [does, doing] = verbs();
   let text, action = '', side = '';
@@ -377,7 +377,7 @@ function drawCount(id) {
 let round = 0, told = '';
 $('go').onclick = () => {
   const { action } = $('go').dataset;
-  if (action === 'start') { round++; morph.start(tool.id, tool.studio && tool.studio !== 'image' ? Object.fromEntries(mine().map((i) => [i.id, edits.get(i.id)]).filter(([, e]) => e)) : undefined); }
+  if (action === 'start') { round++; morph.start(tool.id, tool.studio ? Object.fromEntries(mine().map((i) => [i.id, edits.get(i.id)]).filter(([, e]) => e)) : undefined); }
   if (action === 'reveal') morph.reveal(mine().filter((i) => i.state === 'done').at(-1).id).then((problem) => { if (problem) toast(problem); });
 };
 $('side-action').onclick = () => {

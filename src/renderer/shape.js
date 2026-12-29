@@ -48,6 +48,29 @@
     return { crop, out, whole, cut: w < Math.floor(width / 2) * 2 || h < Math.floor(height / 2) * 2 };
   }
 
+  // The same for a picture. Nothing is made smaller unless a size is chosen: with bars or blurred edges the
+  // new picture grows around the old one. inside: how large the old one is drawn there.
+  function reshaped({ width, height }, { shape, edges, pixels }, box) {
+    const [a, b] = RATIOS[shape], whole = edges !== 'fill', part = whole ? { x: 0, y: 0, w: 1, h: 1 } : box || middle({ width, height }, shape);
+    const side = (part, all) => Math.min(all, Math.max(1, Math.round(part * all)));
+    const w = side(part.w, width), h = side(part.h, height);
+    const crop = { w, h, x: Math.max(0, Math.min(Math.round(part.x * width), width - w)), y: Math.max(0, Math.min(Math.round(part.y * height), height - h)) };
+    const limit = Number(pixels) || 0;
+    let out;
+    if (limit) out = a <= b ? { width: limit, height: (limit * b) / a } : { width: (limit * a) / b, height: limit };
+    else if (whole) {
+      out = { width: Math.max(width, (height * a) / b), height: Math.max(height, (width * b) / a) };
+      const by = Math.min(1, LONGEST / Math.max(out.width, out.height));
+      out = { width: out.width * by, height: out.height * by };
+    } else out = { width: w, height: h };
+    out = { width: Math.max(1, Math.round(out.width)), height: Math.max(1, Math.round(out.height)) };
+    const by = Math.min(out.width / width, out.height / height);
+    const inside = { width: Math.min(out.width, Math.max(1, Math.round(width * by))), height: Math.min(out.height, Math.max(1, Math.round(height * by))) };
+    return { crop, out, whole, inside };
+  }
+  // How large a picture will be with these choices.
+  const newSize = (media, o, box) => (o.method === 'shape' ? reshaped(media, o, box).out : scaled(media, percentOf(o)));
+
   // How long a fade lasts in a sound of this length, and how loud it is at any moment (0 to 1).
   const fadeTime = (length) => Math.min(2, length / 3);
   function loudness(at, length, fade) {
@@ -56,6 +79,6 @@
     return Math.max(0, Math.min(1, start, end));
   }
 
-  const all = { percentOf, tooLarge, fadeTime, loudness, RATIOS, scaled, slope, middle, frame };
+  const all = { percentOf, tooLarge, fadeTime, loudness, RATIOS, scaled, slope, middle, frame, reshaped, newSize };
   if (typeof module !== 'undefined') module.exports = all; else root.shapes = all;
 })(globalThis);

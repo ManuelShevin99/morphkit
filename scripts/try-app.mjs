@@ -86,6 +86,8 @@ try {
     ['clean-privacy', ['private.jpg'], {}, /400x300/], ['clean-privacy', ['private.mp4'], {}, /h264/], ['clean-privacy', ['hdr photo.jpg'], {}, /400x300/], ['jpg-webp', ['two pictures.jpg'], {}, /3000x2000/],
     ['edit-video', ['halves.mp4'], {}, /h264/], ['resize-image', ['photo.jpg'], { method: 'plain', percent: 50 }, /200x150/],
     ['resize-image', ['small.jpg'], { method: 'ai', times: '2', model: 'fast' }, /400x300/], ['resize-image', ['small.jpg'], { method: 'ai', times: '4', model: 'best' }, /800x600/],
+    ['resize-image', ['photo.jpg'], { method: 'shape', shape: '1:1', edges: 'fill' }, /300x300/], ['resize-image', ['photo.jpg'], { method: 'shape', shape: '9:16', edges: 'blur' }, /400x711/],
+    ['video-frames', ['halves.mp4'], {}, /640x360/], ['video-frames', ['iphone hdr.mov'], { save: 'pdf' }, null],
   ];
   fs.copyFileSync(f('clip 100% %03d é.mp4'), f('clip.mp4'));
   fs.writeFileSync(f('private.jpg'), withNotes(fs.readFileSync(f('photo.jpg'))));
@@ -124,8 +126,8 @@ try {
         if (!arrived.includes(path.basename(made[0]))) problems.push('the finished file could not be dragged out');
       }
       if (want && !want.test(describe(made[0]))) throw new Error(`the result is wrong: ${describe(made[0]).slice(-400)}`);
-      console.log('ok   ', tool, options.model ? `AI ${options.model} ${options.times}x` : '', `${Date.now() - began} ms`);
-      if (/edit-video|resize-image|clean-privacy/.test(tool)) { await sleep(700); await shot(`${tool}${tool !== 'clean-privacy' ? '' : names[0].startsWith('hdr') ? '.hdr' : path.extname(names[0])}${options.model ? `-${options.model}` : ''}`); }
+      console.log('ok   ', tool, options.model ? `AI ${options.model} ${options.times}x` : options.shape || options.save || '', `${Date.now() - began} ms`);
+      if (/edit-video|resize-image|clean-privacy|video-frames/.test(tool)) { await sleep(700); await shot(`${tool}${tool !== 'clean-privacy' ? '' : names[0].startsWith('hdr') ? '.hdr' : path.extname(names[0])}${options.model ? `-${options.model}` : options.edges ? `-${options.edges}` : ''}`); }
     } catch (e) { problems.push(`${tool}: ${e.message}`); console.log('FAIL ', tool, e.message); await shot(`failed-${tool}`); }
   }
   if (stuck) throw new Error('the app froze');
