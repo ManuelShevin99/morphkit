@@ -6,10 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { byId, cleanOptions, cleanEdit } = require('./tools');
-const { scaled, percentOf, tooLarge } = require('./renderer/shape');
+const { newSize, tooLarge } = require('./renderer/shape');
 const { kindOf, kindFits, KINDS } = require('./kinds');
 const { place, freePath, safeName } = require('./files');
-const { parseProbe, toVideo, toAudio, toPicture, toGif, toEdit, fromPixels, toCrop, croppedType, toLook, toSize, resizedType, explain } = require('./recipes');
+const { parseProbe, toVideo, toAudio, toPicture, toGif, toFrames, toEdit, fromPixels, toCrop, croppedType, toLook, toSize, resizedType, explain } = require('./recipes');
 const { hiddenTags, forget, quietPng } = require('./private');
 const { inspect, clean } = require('./privacy');
 const { dateInName } = require('./details');
@@ -21,6 +21,9 @@ const BUSY = new Set(['queued', 'converting']);
 // Refuses playlists and anything else that could point FFmpeg at other files or the internet.
 const SAFE_INPUT = ['-protocol_whitelist', 'file', '-format_whitelist',
   'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,gif,mp3,aac,wav,flac,ogg,asf,flv,mpeg,mpegvideo,png_pipe,tiff_pipe,bmp_pipe,psd_pipe,jpeg_pipe,webp_pipe,webp_anim,image2'];
+
+// Taking a video apart stops here, before it fills the disk or makes a PDF nothing can open.
+const MOST_FRAMES = { jpg: 20000, pdf: 1000 }, MOST_PDF = 5e8;
 
 class Problem extends Error {} // its message is already written for people
 
@@ -187,7 +190,7 @@ class Engine extends EventEmitter {
       });
     });
   }
-  async resize(item, options, hold, stop, halfway = () => {}) {
+  async resize(item, options, box, hold, stop, halfway = () => {}) {
     const type = resizedType(item.kind, options), made = path.join(hold, `out.${type}`);
     let source = await copyIn(item, hold, 0);
     if (item.kind === 'heic') { // joined first, then resized
@@ -196,7 +199,7 @@ class Engine extends EventEmitter {
       source = flat;
     }
     halfway();
-    await this.ffmpegRun([...input(item, source), ...toSize(item.media, options, type), made], { stop });
+    await this.ffmpegRun([...input(item, source), ...toSize(item.media, options, type, box), made], { stop });
     return made;
   }
   async enlarge(item, options, hold, stop, report) {
@@ -219,7 +222,7 @@ class Engine extends EventEmitter {
   }
   // How big the resized picture will be, found by really making it. Only the newest question matters.
   // -> bytes, or 0 when there is no answer.
-  async weigh(id, given) {
+  async weigh(id, given, edit) {
     if (this.weighing) this.weighing.abort();
     const item = this.items.get(id), stop = this.weighing = new AbortController();
     if (!item || !item.media || byId.get(item.tool).studio !== 'image') return 0;
@@ -229,7 +232,7 @@ class Engine extends EventEmitter {
       fs.mkdirSync(this.looks, { recursive: true });
       hold = fs.mkdtempSync(path.join(this.looks, 'weigh-'));
       stop.signal.throwIfAborted();
-      const made = await this.resize(item, cleanOptions(byId.get(item.tool), given), hold, stop);
+      const made = await this.resize(item, cleanOptions(byId.get(item.tool), given), cleanEdit(edit).box, hold, stop);
       return (await fs.promises.stat(made)).size;
     } catch (e) { if (!stop.signal.aborted) console.error(String(e.message).slice(-400)); return 0; } finally {
       if (hold) fs.rm(hold, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }, () => {});
@@ -323,7 +326,7 @@ class Engine extends EventEmitter {
       stop.signal.throwIfAborted();
       // The result must really be what was asked for before it's saved.
       const made0 = path.extname(made[0]).slice(1);
-      const want = tool.studio === 'privacy' ? items[0].kind : tool.studio === 'image' ? made0 : tool.studio === 'audio' ? { mp3: 'mpa', m4a: 'mp4', opus: 'ogg' }[made0] || made0 : { MP4: 'mp4', MOV: 'mp4', WEBM: 'mkv', MKV: 'mkv', MP3: 'mpa', M4A: 'mp4' }[tool.to] || tool.to.toLowerCase();
+      const want = tool.to === 'Frames' ? made0 : tool.studio === 'privacy' ? items[0].kind : tool.studio === 'image' ? made0 : tool.studio === 'audio' ? { mp3: 'mpa', m4a: 'mp4', opus: 'ogg' }[made0] || made0 : { MP4: 'mp4', MOV: 'mp4', WEBM: 'mkv', MKV: 'mkv', MP3: 'mpa', M4A: 'mp4' }[tool.to] || tool.to.toLowerCase();
       for (const file of made) if ((await kindOf(file)) !== want) throw new Error('corrupt');
       // The Privacy cleaner has already seen to its own, and kept which way up the picture goes.
       if (tool.studio !== 'privacy') for (const file of made) if (/\.(png|ico)$/.test(file)) await quietPng(file);
@@ -346,7 +349,7 @@ class Engine extends EventEmitter {
       items.forEach((i) => { i.output = output; i.elsewhere = homes[0] === job.folder && !job.lost ? '' : homes[0]; i.lost = job.lost; });
       items.forEach((i, n) => this.change(i, {
         state: 'done', percent: 100, outBytes,
-        label: made.length > 1 ? `${made.length} pictures` : items.length > 1 ? `Page ${n + 1} of ${items.length}` : i.newSize ? i.newSize.replace('x', ' × ') : tool.studio === 'privacy' ? 'Clean' : '',
+        label: tool.to === 'Frames' && options.save === 'pdf' ? `${i.frames} ${i.frames === 1 ? 'page' : 'pages'}` : made.length > 1 ? `${made.length} pictures` : items.length > 1 ? `Page ${n + 1} of ${items.length}` : i.newSize ? i.newSize.replace('x', ' × ') : tool.studio === 'privacy' ? 'Clean' : '',
       }));
     } catch (e) {
       if (stop.signal.aborted) all({ state: 'ready', percent: 0 });
@@ -427,8 +430,8 @@ class Engine extends EventEmitter {
     }
     if (tool.studio === 'image') {
       dropAfter(item);
-      const made = options.method === 'ai' ? await this.enlarge(item, options, hold, stop, report) : await this.resize(item, options, hold, stop, () => report(40));
-      const { width, height } = scaled(item.media, percentOf(options));
+      const made = options.method === 'ai' ? await this.enlarge(item, options, hold, stop, report) : await this.resize(item, options, item.edit.box, hold, stop, () => report(40));
+      const { width, height } = newSize(item.media, options, item.edit.box);
       item.newSize = `${width}x${height}`;
       return [made];
     }
@@ -458,6 +461,7 @@ class Engine extends EventEmitter {
       await this.ffmpegRun([...before, ...SAFE_INPUT, '-i', item.path, ...args, ...forget(info.hidden), out], { stop, seconds: seconds || item.media.duration, report });
       return [out];
     }
+    if (tool.to === 'Frames') return this.takeApart({ info, options, item, hold, report, stop });
     if (tool.to === 'GIF') {
       const palette = path.join(hold, 'palette.png');
       const { before, first, second, seconds } = toGif(info, options, palette);
@@ -468,6 +472,33 @@ class Engine extends EventEmitter {
       return [out];
     }
     await this.ffmpegRun([...SAFE_INPUT, '-i', item.path, ...toVideo(info, tool, options), ...forget(info.hidden), out], { stop, seconds: info.duration, report });
+    return [out];
+  }
+
+  // Every frame as a picture, or all of them in one PDF.
+  async takeApart({ info, options, item, hold, report, stop }) {
+    const { clip, save } = options, most = MOST_FRAMES[save], pdf = save === 'pdf';
+    if (info.duration && clip.from >= info.duration) throw new Problem('The start time is past the end of this video.');
+    const { before, args, seconds } = toFrames(info, options, most + 1);
+    await this.ffmpegRun([...before, ...SAFE_INPUT, '-i', item.path, ...args, path.join(hold, 'frame-%d.jpg')], { stop, seconds, report: (p) => report(p * (pdf ? 0.5 : 0.95)) });
+    const names = (await fs.promises.readdir(hold)).filter((n) => /^frame-\d+\.jpg$/.test(n)), count = names.length;
+    if (!count) throw new Problem('There are no frames in this part of the video.');
+    const fewer = 'Take fewer frames or a shorter part';
+    if (count > most) throw new Problem(pdf ? `That’s more than ${most} pages, too many for one PDF. ${fewer}, or choose JPG files.` : `That’s more than ${most} pictures. ${fewer}.`);
+    const digits = String(count).length, made = [];
+    let bytes = 0;
+    for (let n = 1; n <= count; n++) {
+      const file = path.join(hold, `Frame ${String(n).padStart(digits, '0')}.jpg`);
+      await fs.promises.rename(path.join(hold, `frame-${n}.jpg`), file);
+      if (pdf) bytes += (await fs.promises.stat(file)).size;
+      made.push(file);
+      if (n % 200 === 0) stop.signal.throwIfAborted();
+    }
+    item.frames = count;
+    if (!pdf) return made;
+    if (bytes > MOST_PDF) throw new Problem(`These frames are too large for one PDF. ${fewer}, or choose JPG files.`);
+    const out = path.join(hold, 'out.pdf');
+    await picturesToPdf({ pictures: made, output: out, paper: 'fit' }, { signal: stop.signal, onPercent: (p) => report(50 + p * 0.5) });
     return [out];
   }
 

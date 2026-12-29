@@ -13,6 +13,7 @@ test('finds a converter however it is asked for', () => {
     ['whatsapp voice', 'opus-mp3'], ['favicon', 'png-ico'], ['photoshop', 'psd-png'], ['tif to jpg', 'tiff-jpg'], ['mpeg', 'mpg-mp4'], ['logo', 'svg-png'], ['png pdf', 'png-pdf'],
     ['upscale', 'resize-image'], ['image upscaler', 'resize-image'], ['4x', 'resize-image'], ['pixelated photo', 'resize-image'], ['ai', 'resize-image'],
     ['crop audio', 'crop-audio'], ['trim song', 'crop-audio'], ['audio cropper', 'crop-audio'], ['cut mp3', 'crop-audio'], ['ringtone', 'crop-audio'], ['video editor', 'edit-video'], ['image resizer', 'resize-image'],
+    ['video to frames', 'video-frames'], ['frames', 'video-frames'], ['video to jpg', 'video-frames'], ['video to pdf', 'video-frames'], ['photo shape', 'resize-image'], ['crop photo', 'resize-image'], ['aspect ratio photo', 'resize-image'],
     ['trim video', 'edit-video'], ['crop video', 'edit-video'], ['remove audio', 'edit-video'], ['9:16', 'edit-video'], ['mute', 'edit-video'], ['resize image', 'resize-image'], ['image resolution', 'resize-image'], ['resize video', 'edit-video'], ['edit', 'edit-video'],
   ]) assert.equal(ids(text)[0], first, text);
 });

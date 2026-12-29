@@ -8,7 +8,7 @@ const path = require('node:path');
 const { Engine } = require('../src/engine');
 const { sniff } = require('../src/kinds');
 const { TOOLS, cleanEdit } = require('../src/tools');
-const { scaled, frame } = require('../src/renderer/shape');
+const { scaled, frame, reshaped } = require('../src/renderer/shape');
 const { parseProbe } = require('../src/recipes');
 const { FFMPEG, ff, make, pixel, describe } = require('./samples');
 
@@ -199,6 +199,71 @@ test('every converter', parallel, async (t) => {
       const j = await convert('resize-image', ['see through.png'], { percent: 50, format: 'jpg' }); ok(j); color(j.files[0], 20, 20, [255, 255, 255]);
       const b = await convert('resize-image', ['page.png']); assert.match(b.items[0].error, NOT_REAL);
     }),
+    ...[['16:9', 400, 225, 533, 300], ['9:16', 169, 300, 400, 711], ['5:4', 375, 300, 400, 320], ['4:5', 240, 300, 400, 500], ['1:1', 300, 300, 400, 400]].map(([shape, w, h, W, H]) => job('resize-image', `shape ${shape}`, async () => {
+      ff('-f', 'lavfi', '-i', 'color=red:s=200x300', '-f', 'lavfi', '-i', 'color=blue:s=200x300', '-filter_complex', 'hstack,format=rgb24', '-frames:v', '1', f(`two ${w}x${h}.png`));
+      const size = (r) => [r.info.video.width, r.info.video.height], go = (options, edit) => convert('resize-image', [`two ${w}x${h}.png`], { method: 'shape', shape, ...options }, null, edit);
+      const cut = await go({ edges: 'fill' }); ok(cut); assert.deepEqual(size(cut), [w, h]); assert.match(cut.files[0], new RegExp(`\\(${w}x${h}\\)\\.png$`));
+      color(cut.files[0], Math.round(w / 2) - 8, 20, [255, 0, 0]); color(cut.files[0], Math.round(w / 2) + 8, 20, [0, 0, 255]);
+      for (const edges of ['white', 'blur']) {
+        const r = await go({ edges, format: edges === 'blur' ? 'jpg' : 'same' }); ok(r); assert.deepEqual(size(r), [W, H], edges);
+        color(r.files[0], W / 2 - 40, H / 2, [255, 0, 0]); color(r.files[0], W / 2 + 40, H / 2, [0, 0, 255]);
+        const edge = pixel(r.files[0], 3, 3); if (edges === 'white') assert.deepEqual(edge, [255, 255, 255]); else assert.ok(edge[0] > 150 && edge[1] < 60, 'the edges show the picture, softly');
+      }
+      const hd = await go({ edges: 'fill', pixels: '1080' }); ok(hd); assert.deepEqual(size(hd), { '16:9': [1920, 1080], '9:16': [1080, 1920], '5:4': [1350, 1080], '4:5': [1080, 1350], '1:1': [1080, 1080] }[shape]);
+    })),
+    job('resize-image', 'the frame decides what stays, for every kind of picture', async () => {
+      const box = { x: 0.5, y: 0.25, w: 0.375, h: 0.5 }; // 150 x 150 out of 400 x 300
+      for (const [file, type] of [['photo.jpg', 'jpg'], ['shot 50%d.png', 'png'], ['web.webp', 'webp'], ['scan.tif', 'tiff'], ['paint.bmp', 'bmp'], ['new.avif', 'jpg']]) {
+        const r = await convert('resize-image', [file], { method: 'shape', shape: '1:1' }, null, { box }); ok(r);
+        assert.deepEqual([r.info.video.width, r.info.video.height, path.extname(r.files[0])], [150, 150, '.' + type]);
+        color(r.files[0], 100, 100, pixel(f('shot 50%d.png'), 300, 175));
+      }
+    }),
+    job('resize-image', 'shapes for sideways, iPhone and see-through pictures', async () => {
+      const s = await convert('resize-image', ['sideways.jpg'], { method: 'shape', shape: '1:1' }); ok(s); assert.deepEqual([s.info.video.width, s.info.video.height], [300, 300]);
+      const h = await convert('resize-image', ['IMG_0001.HEIC'], { method: 'shape', shape: '9:16', edges: 'white' }); ok(h); assert.deepEqual([h.info.video.width, h.info.video.height], [400, 711]);
+      color(h.files[0], 200, 20, [255, 255, 255]); color(h.files[0], 40, 200, [0, 0, 255]); color(h.files[0], 300, 500, [0, 255, 0]);
+      const c = await convert('resize-image', ['see through.png'], { method: 'shape', shape: '1:1' }); ok(c); assert.match(c.text, /rgba/);
+      for (const edges of ['white', 'blur']) { const w = await convert('resize-image', ['see through.png'], { method: 'shape', shape: '1:1', edges }); ok(w); assert.ok(pixel(w.files[0], 100, 100)[0] > 215, edges); }
+    }),
+    job('video-frames', 'one picture for every so many seconds', async () => {
+      // Each second has a color of its own: red, green, blue.
+      ff('-f', 'lavfi', '-i', 'color=red:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'color=lime:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'color=blue:s=320x180:r=30:d=1', '-filter_complex', 'concat=n=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', f('three 100% %03d.mp4'));
+      const r = await convert('video-frames', ['three 100% %03d.mp4']); ok(r, 3); assert.equal(r.items[0].label, '3 pictures');
+      assert.deepEqual(r.files.map((x) => path.basename(x)), ['Frame 1.jpg', 'Frame 2.jpg', 'Frame 3.jpg']); assert.equal(path.basename(path.dirname(r.files[0])), 'three 100% %03d');
+      [[255, 0, 0], [0, 255, 0], [0, 0, 255]].forEach((want, i) => color(r.files[i], 100, 100, want));
+      ok(await convert('video-frames', ['three 100% %03d.mp4'], { every: '0.2' }), 15);
+      const one = await convert('video-frames', ['three 100% %03d.mp4'], { every: '10' }); ok(one); assert.equal(path.basename(one.files[0]), 'three 100% %03d.jpg'); color(one.files[0], 9, 9, [255, 0, 0]);
+      const part = await convert('video-frames', ['three 100% %03d.mp4'], { every: 'all', clip: { from: 1, to: 2 } }); ok(part, 30); assert.equal(path.basename(part.files[0]), 'Frame 01.jpg');
+      for (const file of [part.files[0], part.files[29]]) color(file, 100, 100, [0, 255, 0]);
+      const late = await convert('video-frames', ['three 100% %03d.mp4'], { clip: { from: 9, to: 0 } }); assert.match(late.items[0].error, /past the end/);
+    }),
+    job('video-frames', 'every frame, exactly once', async () => { const r = await convert('video-frames', ['clip 100% %03d é.mp4'], { every: 'all', quality: 'small' }); ok(r, 90); }),
+    job('video-frames', 'one PDF', async () => {
+      const r = await convert('video-frames', ['halves.mp4', 'upright.mov'], { save: 'pdf' }); ok(r, 2); assert.deepEqual(r.items.map((i) => i.label), ['3 pages', '3 pages']);
+      fs.copyFileSync(r.files.find((x) => x.endsWith('halves.pdf')), f('frames.pdf'));
+      const back = await convert('pdf-jpg', ['frames.pdf'], { dpi: '100' }); ok(back, 3);
+      const { width, height } = back.info.video; color(back.files[0], Math.round(width * 0.2), Math.round(height / 2), [255, 0, 0]); color(back.files[0], Math.round(width * 0.8), Math.round(height / 2), [0, 0, 255]);
+    }),
+    job('video-frames', 'every kind of video', async () => {
+      const names = ['movie.mkv', 'web.webm', 'old.avi', 'win.wmv', 'flash.flv', 'dvd.mpg', 'phone.3gp', 'clip.mov', 'loop.gif'];
+      const r = await convert('video-frames', names); assert.deepEqual(r.items.map((i) => i.error || i.state), names.map(() => 'done')); assert.deepEqual(r.items.map((i) => i.label), ['3 pictures', '3 pictures', '4 pictures', '2 pictures', '2 pictures', '2 pictures', '2 pictures', '3 pictures', '2 pictures']);
+      // (the last frame of that AVI really is at 3 seconds)
+      const size = async (name) => { const { info } = await convert('video-frames', [name], { every: '10' }); return [info.video.width, info.video.height]; };
+      assert.deepEqual([await size('wide dvd.mpg'), await size('upright.mov'), await size('iphone hdr.mov')], [[1024, 576], [360, 640], [1080, 1920]]);
+      fs.copyFileSync(f('memo.m4a'), f('only sound.mp4'));
+      const b = await convert('video-frames', ['only sound.mp4', 'virus.mp4']); assert.match(b.items[0].error, /only sound/); assert.match(b.items[1].error, NOT_REAL);
+    }),
+    job('video-frames', 'colors stay true in HD, said or not', async () => {
+      for (const [name, notes] of [['said.mp4', ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']], ['unsaid.mp4', []]]) {
+        ff('-f', 'lavfi', '-i', 'color=0xC86432:s=1280x720:r=5:d=1,format=gbrp,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' + (notes.length ? '' : ',setparams=colorspace=unknown'), '-c:v', 'libx264', ...notes, f(name));
+        const r = await convert('video-frames', [name]); ok(r); pixel(r.files[0], 600, 300).forEach((v, i) => near(v, [200, 100, 50][i], 4));
+      }
+    }),
+    job('video-frames', 'too many pages for one PDF is explained', async () => {
+      ff('-f', 'lavfi', '-i', 'color=red:s=64x64:r=50:d=21', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', f('many.mp4'));
+      const r = await convert('video-frames', ['many.mp4'], { save: 'pdf', every: 'all' }); assert.match(r.items[0].error, /more than 1000 pages.*choose JPG files/); assert.equal(r.files.length, 0);
+    }),
     ...[['beep.wav', 'wav', 'pcm_s24le'], ['tone.mp3', 'mp3', 'mp3'], ['memo.m4a', 'm4a', 'aac'], ['raw.aac', 'm4a', 'aac'], ['apple.m4a', 'm4a', 'alac'], ['album.flac', 'flac', 'flac'], ['game.ogg', 'ogg', 'vorbis'], ['voice.opus', 'opus', 'opus'], ['song.wma', 'mp3', 'mp3']].map(([file, type, codec]) => job('crop-audio', `${file} keeps its type`, async () => {
       const r = await convert('crop-audio', [file], {}, null, { from: 0.75, to: 2.25 });
       ok(r); assert.equal(path.extname(r.files[0]), '.' + type); assert.equal(r.info.audio.codec, codec); near(r.info.duration, 1.5, 0.08); near(r.items[0].media.duration, 3, 0.12);
@@ -221,8 +286,8 @@ test('every converter', parallel, async (t) => {
     job('pdf-jpg', 'explains a damaged PDF', async () => { fs.writeFileSync(f('bad.pdf'), '%PDF-1.7\nnothing here'); const r = await convert('pdf-jpg', ['bad.pdf']); assert.match(r.items[0].error, /damaged/); }),
   ]);
   assert.deepEqual(TOOLS.map((x) => x.id).filter((id) => !done.has(id)), [], 'every tool is tested');
-  assert.equal(TOOLS.length, 52);
-  assert.equal(new Set(TOOLS.map((x) => x.id)).size, 52);
+  assert.equal(TOOLS.length, 53);
+  assert.equal(new Set(TOOLS.map((x) => x.id)).size, 53);
 });
 
 test('JPGs put together the way cameras do it', parallel, async (t) => {
@@ -297,13 +362,19 @@ test('sizes and edits are always possible ones', () => {
     assert.ok(crop.x >= 0 && crop.y >= 0 && crop.x + crop.w <= width && crop.y + crop.h <= height, `${width}x${height} ${shape}`);
     assert.ok([crop.w, crop.h, out.width, out.height].every((n) => n >= 2 && n % 2 === 0));
   }
+  for (const [width, height] of [[4001, 3001], [361, 203], [3, 2], [1, 900], [20000, 300]]) for (const shape of ['16:9', '9:16', '4:5', '5:4', '1:1']) for (const edges of ['fill', 'blur', 'white']) for (const pixels of ['same', '1080']) {
+    const { crop, out, inside } = reshaped({ width, height }, { shape, edges, pixels }, null), about = `${width}x${height} ${shape} ${edges}`, [a, b] = shape.split(':');
+    assert.ok(crop.w >= 1 && crop.h >= 1 && crop.x + crop.w <= width && crop.y + crop.h <= height, about);
+    assert.ok([out, inside].every((s) => s.width >= 1 && s.height >= 1) && inside.width <= out.width && inside.height <= out.height && (edges === 'fill' || Math.max(out.width, out.height) <= 12000), about);
+    if (Math.min(width, height) > 200) assert.ok(Math.abs(out.width / out.height / (a / b) - 1) < 0.01, about);
+  }
   const nothing = { from: 0, to: 0, box: null };
   for (const wrong of [null, 'x', { from: -1, to: 'a' }, { from: 5, to: Infinity, box: 1 }]) assert.deepEqual({ ...cleanEdit(wrong), from: 0 }, nothing);
   for (const box of [{ x: 0.9, y: 0, w: 0.5, h: 1 }, { x: 0, y: 0, w: 0, h: 1 }, { x: '0', y: 0, w: 1, h: 1 }]) assert.equal(cleanEdit({ box }).box, null);
 });
 
 test('the size shown for a resized picture is the size it gets', async () => {
-  for (const [name, options] of [['photo.jpg', { percent: 50, format: 'same' }], ['shot 50%d.png', { percent: 200, format: 'same' }], ['photo.jpg', { percent: 75, format: 'webp' }], ['IMG_0001.HEIC', { percent: 50, format: 'same' }]]) {
+  for (const [name, options] of [['photo.jpg', { percent: 50, format: 'same' }], ['shot 50%d.png', { percent: 200, format: 'same' }], ['photo.jpg', { percent: 75, format: 'webp' }], ['photo.jpg', { method: 'shape', shape: '1:1', edges: 'blur', format: 'png' }], ['IMG_0001.HEIC', { percent: 50, format: 'same' }]]) {
     const engine = new Engine({ ffmpeg: FFMPEG }), out = path.join(dir, `weigh-${name}-${options.format}`);
     const wait = (state) => new Promise((resolve, reject) => engine.on('item', (i) => (i.state === state ? resolve(i) : i.state === 'failed' && reject(new Error(i.error)))));
     let next = wait('ready'); engine.add('resize-image', [f(name)]); const { id } = await next;

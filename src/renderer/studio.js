@@ -75,7 +75,7 @@ function drawStudio(item) {
 /* ---------- Fitting the preview into the space ---------- */
 function layout() {
   const item = current();
-  if (!item) return;
+  if (!item) { drawScale(); return; }
   const { media } = item;
   if (tool.studio === 'privacy') { drawReport(item); return; }
   if (tool.studio === 'audio') {
@@ -90,9 +90,11 @@ function layout() {
   const fit = (w, h) => { const by = Math.min(room.width / w, room.height / h); return [w * by, h * by]; };
   const put = (node, w, h) => { node.style.width = `${w}px`; node.style.height = `${h}px`; };
 
-  if (tool.studio === 'image') {
+  const reshaping = tool.studio === 'image' && choices().method === 'shape';
+  if (tool.studio === 'image') { $('was').hidden = reshaping; $('crop').hidden = true; $('frame').dataset.edges = ''; }
+  if (tool.studio === 'image' && !reshaping) {
     // The outline is the size now; the picture is drawn at its new size beside it, to the same scale.
-    const next = shapes.scaled(media, shapes.percentOf(choices()));
+    const next = shapes.newSize(media, choices());
     if (compare(item)) {
       const [w, h] = fit(media.width, media.height);
       put($('frame'), w, h);
@@ -110,17 +112,24 @@ function layout() {
     return;
   }
   const edit = editOf(item.id), o = choices();
-  const { out, whole } = shapes.frame(media, o, edit.box);
+  const { out, whole } = reshaping ? shapes.reshaped(media, o, edit.box) : shapes.frame(media, o, edit.box);
   const [w, h] = whole ? fit(out.width, out.height) : fit(media.width, media.height);
   put($('frame'), w, h);
   $('frame').dataset.edges = whole ? o.edges : '';
   $('crop').hidden = whole;
   const box = edit.box || shapes.middle(media, o.shape);
   Object.assign($('crop').style, { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` });
+  if (whole) paintBackdrop();
+  if (reshaping) {
+    compare(item);
+    // The new size and file size are up here, so the choices beside it fit without scrolling.
+    $('studio-sum').textContent = `${media.width} × ${media.height}  →  ${out.width} × ${out.height}${weight(item, out).replace('·', ' · ')}`;
+    drawScale();
+    return;
+  }
   $('clip').muted = o.sound === 'remove';
   const long = (edit.to || media.duration) - edit.from;
   $('studio-sum').textContent = `${media.width} × ${media.height}  →  ${out.width} × ${out.height}${media.duration ? `  ·  ${short(long)}` : ''}`;
-  if (whole) paintBackdrop();
 }
 
 /* ---------- What a file gives away ---------- */
@@ -169,7 +178,7 @@ function drawWave({ id, media }) {
 // Both pictures lie on top of each other and move as one; the divider decides how much of each shows.
 const lens = { zoom: 1, x: 0, y: 0, cut: 50, most: 2 };
 function compare(item) {
-  const on = item.state === 'done' && item.compare;
+  const on = item.state === 'done' && item.compare && choices().method === 'ai';
   $('studio').classList.toggle('comparing', on);
   if (!on) { $('after').removeAttribute('src'); $('still').style.transform = ''; return false; }
   const src = mediaUrl(item.id, `?after=${item.outBytes}`);
@@ -250,21 +259,23 @@ function startCrop(e) {
 }
 const clamp = (v, low, high) => Math.min(Math.max(v, low), Math.max(low, high));
 
-// Behind a video that doesn't fill its new shape: the same picture, soft and out of focus.
+// Behind a video or picture that doesn't fill its new shape: the same picture, soft and out of focus.
 let painting = false;
 function paintBackdrop() {
   if (painting) return;
   painting = true;
   const paint = () => {
     if ($('frame').dataset.edges !== 'blur' || !document.body.classList.contains('studio-on')) { painting = false; return; }
-    const c = $('backdrop'), v = $('clip');
+    const c = $('backdrop'), still = tool.studio === 'image', v = $(still ? 'still' : 'clip');
+    const across = still ? v.naturalWidth : v.videoWidth, down = still ? v.naturalHeight : v.videoHeight;
     const wide = c.clientWidth / Math.max(1, c.clientHeight);
     c.width = 96; c.height = Math.max(1, Math.round(96 / wide));
-    if (v.videoWidth) {
-      const by = Math.max(c.width / v.videoWidth, c.height / v.videoHeight);
-      c.getContext('2d').drawImage(v, (c.width - v.videoWidth * by) / 2, (c.height - v.videoHeight * by) / 2, v.videoWidth * by, v.videoHeight * by);
+    if (across) {
+      const by = Math.max(c.width / across, c.height / down), g = c.getContext('2d');
+      if (still) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } // behind see-through parts
+      g.drawImage(v, (c.width - across * by) / 2, (c.height - down * by) / 2, across * by, down * by);
     }
-    setTimeout(() => requestAnimationFrame(paint), v.paused ? 160 : 30);
+    setTimeout(() => requestAnimationFrame(paint), still || v.paused ? 160 : 30);
   };
   paint();
 }
@@ -378,18 +389,18 @@ const weights = new Map();
 let weighTimer, asked = '';
 function weight(item, next) {
   // With AI the exact size is only known afterwards; the same picture resized the usual way comes close.
-  const o = choices(), { format } = o, percent = shapes.percentOf(o), ai = o.method === 'ai';
+  const o = choices(), { format } = o, percent = shapes.percentOf(o), ai = o.method === 'ai', shaping = o.method === 'shape', { box } = editOf(item.id);
   if (ai && item.state === 'done' && item.compare) return ` · ${size(item.outBytes)}`;
-  const key = `${item.id} ${next.width}x${next.height} ${format}`;
+  const key = `${item.id} ${next.width}x${next.height} ${format}${shaping ? ` ${o.shape} ${o.edges} ${box && o.edges === 'fill' ? Object.values(box) : ''}` : ''}`;
   if (weights.has(key)) { clearTimeout(weighTimer); asked = ''; return weights.get(key) ? ` · ${ai ? '~' : ''}${size(weights.get(key))}` : ''; }
   if (asked !== key) {
     asked = key;
     clearTimeout(weighTimer);
     weighTimer = setTimeout(async () => {
-      const bytes = await morph.weigh(item.id, { method: 'plain', percent, format });
+      const bytes = await morph.weigh(item.id, shaping ? { ...o } : { method: 'plain', percent, format }, { box });
       if (asked !== key) return; // the slider has moved on
       weights.set(key, bytes);
-      drawScale();
+      if (shaping) layout(); else drawScale();
     }, 180);
   }
   return ' · …';
@@ -433,6 +444,8 @@ function setScale(percent) {
 }
 function drawScale() {
   if (tool.studio !== 'image' || !scale) return;
+  scale.box.hidden = choices().method === 'shape';
+  if (scale.box.hidden) return;
   const item = current(), ai = choices().method === 'ai', percent = shapes.percentOf(choices()), large = item && shapes.tooLarge(item.media, choices());
   scale.box.classList.toggle('fixed', ai);
   if (toPercent(Number(scale.range.value)) !== percent) scale.range.value = toPlace(percent); // left alone while it's being dragged
@@ -440,7 +453,7 @@ function drawScale() {
   scale.range.setAttribute('aria-valuetext', `${Math.round(percent)} percent`);
   scale.hint.textContent = ai ? (item && item.state === 'done' && item.compare ? 'Drag the line to compare' : 'New detail is the AI’s best guess') : percent > 100 ? `${Math.round(percent)}%. Larger, but no new detail` : `${Math.round(percent)}%`;
   for (const b of scale.marks.children) b.setAttribute('aria-pressed', Math.abs(Number(b.dataset.value) - percent) < 0.5);
-  const next = item && shapes.scaled(item.media, percent);
+  const next = item && shapes.newSize(item.media, choices());
   scale.now.words.textContent = item ? `${item.media.width} × ${item.media.height}` : '–';
   scale.now.more.textContent = item ? `${mega(item.media)} · ${size(item.bytes)}` : 'Add a picture';
   scale.next.words.textContent = large ? 'Too large' : next ? `${next.width} × ${next.height}` : `${Math.round(percent)}%`;

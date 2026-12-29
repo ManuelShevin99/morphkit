@@ -1,6 +1,6 @@
 // Turns "this file, this tool, these choices" into instructions for FFmpeg.
 
-const { frame, scaled, fadeTime, percentOf } = require('./renderer/shape');
+const { frame, reshaped, newSize, fadeTime } = require('./renderer/shape');
 
 // Reads what FFmpeg prints about a file.
 function parseProbe(text) {
@@ -26,6 +26,7 @@ function parseProbe(text) {
         index: videoIndex, codec, width: size ? +size[1] : 0, height: size ? +size[2] : 0,
         plain: /yuvj?420p\b(?!\d)/.test(rest), // the 8-bit format every player understands
         hdr: /smpte2084|arib-std-b67/.test(rest),
+        unsaid: !/bt709|bt601|smpte170m|bt470|bt2020|smpte240m|fcc|gbr|rgb/i.test(rest), // doesn't say how its colors are stored
       };
       // DVDs and camcorders store squeezed pixels; this is the size people see.
       const sar = /SAR (\d+):(\d+)/.exec(rest);
@@ -163,9 +164,21 @@ function toPicture(tool, o, kind) {
 
 // Pictures keep their type unless another is chosen. MorphKit can read HEIC and AVIF but saves them as JPG.
 const resizedType = (kind, o) => (o.format !== 'same' ? o.format : ['heic', 'avif', 'gif'].includes(kind) ? 'jpg' : kind);
-function toSize(media, o, type) {
-  const { width, height } = scaled(media, percentOf(o));
-  const resize = `scale=${width}:${height}:flags=lanczos+accurate_rnd+full_chroma_int`;
+const CAREFULLY = 'flags=lanczos+accurate_rnd+full_chroma_int';
+// Crops a picture to a new shape, or puts it whole on a white or blurred background of that shape.
+function toShape(media, o, box) {
+  const { crop, out, whole, inside } = reshaped(media, o, box), { width: w, height: h } = out;
+  const fit = `scale=${inside.width}:${inside.height}:${CAREFULLY}`;
+  if (!whole) return `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}:exact=1${w === crop.w && h === crop.h ? '' : `,scale=${w}:${h}:${CAREFULLY}`}`;
+  const onWhite = 'lutrgb=r=255:g=255:b=255:a=255', middle = '(W-w)/2:(H-h)/2:format=gbrp';
+  if (o.edges === 'white') return `format=rgba,split[pic][blank];[blank]scale=${w}:${h},${onWhite}[sheet];[pic]${fit}[front];[sheet][front]overlay=${middle}`;
+  // Blurring a small copy looks the same and is many times faster. See-through parts are blurred as white.
+  const small = [w, h].map((n) => Math.max(16, Math.round(n / 8) * 2)), size = small.join(':');
+  return `format=rgba,split=3[pic][blank][copy];[blank]${onWhite}[sheet];[sheet][copy]overlay=format=gbrp,scale=${size}:force_original_aspect_ratio=increase,crop=${size},gblur=sigma=${Math.max(4, Math.round(Math.min(...small) / 22))},eq=brightness=-0.06,scale=${w}:${h}:flags=bicubic[back];[pic]${fit}[front];[back][front]overlay=${middle}`;
+}
+function toSize(media, o, type, box) {
+  const { width, height } = newSize(media, o, box);
+  const resize = o.method === 'shape' ? toShape(media, o, box) : `scale=${width}:${height}:${CAREFULLY}`;
   if (type === 'jpg') return ['-frames:v', '1', '-vf', `${resize},${ON_WHITE}yuvj444p`, ...JPG_QUALITY.best];
   if (type === 'webp') return ['-frames:v', '1', '-vf', resize, '-c:v', 'libwebp', '-quality', '92'];
   if (type === 'bmp') return ['-frames:v', '1', '-vf', resize, '-pix_fmt', 'bgr24'];
@@ -217,6 +230,26 @@ function toGif(info, o, palette) {
   };
 }
 
+// Takes a video apart into JPGs: every frame, or the first one in every so many seconds.
+function toFrames(info, o, most) {
+  const v = info.video, clip = o.clip || { from: 0, to: 0 };
+  const before = clip.from ? ['-ss', String(clip.from)] : [];
+  if (clip.to) before.push('-t', String(clip.to - clip.from));
+  const draw = [];
+  if (/^mpeg2/.test(v.codec)) draw.push('bwdif=deint=interlaced');
+  const slot = (t) => `floor((${t}+0.001)/${o.every})`;
+  if (o.every !== 'all') draw.push('setpts=PTS-STARTPTS', `select='isnan(prev_selected_t)+gt(${slot('t')},${slot('prev_selected_t')})'`);
+  if (v.hdr) draw.push(TONEMAP);
+  // Large videos that don't say how their colors are stored use the HD way, which players also assume.
+  const hd = v.unsaid && Math.max(v.width, v.height) >= 1280 ? 'in_color_matrix=bt709:' : '';
+  draw.push(`scale=${v.shownWidth}:${v.shownHeight}:${hd}${CAREFULLY}`, 'format=gbrp', `scale=out_color_matrix=bt601:out_range=pc,format=${o.quality === 'best' ? 'yuvj444p' : 'yuvj420p'}`);
+  const end = clip.to || info.duration;
+  return {
+    before, seconds: Math.max(0, Math.min(end, info.duration || end) - clip.from),
+    args: ['-map', `0:v:${v.index}`, '-vf', draw.join(','), '-fps_mode', 'passthrough', '-frames:v', String(most), ...JPG_QUALITY[o.quality]],
+  };
+}
+
 // FFmpeg's own words are for engineers; these are for everyone else.
 function explain(log) {
   if (/No space left|ENOSPC/i.test(log)) return 'Your disk is full. Free up some space, then try again.';
@@ -228,4 +261,4 @@ function explain(log) {
   return 'This file couldn’t be converted. It may use a format MorphKit doesn’t know.';
 }
 
-module.exports = { fromPixels, toCrop, croppedType, toEdit, toLook, toSize, resizedType, parseProbe, toVideo, toAudio, toPicture, toGif, explain };
+module.exports = { fromPixels, toCrop, croppedType, toEdit, toLook, toSize, resizedType, parseProbe, toVideo, toAudio, toPicture, toGif, toFrames, explain };

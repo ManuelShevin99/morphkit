@@ -99,11 +99,26 @@ const CROP = [
   { id: 'format', name: 'Save as', choices: [choice('same', 'Same type'), choice('mp3', 'MP3'), choice('wav', 'WAV'), choice('m4a', 'M4A')] },
 ];
 const RESIZE = [
-  { id: 'method', name: 'Method', choices: [choice('plain', 'Resize', 'Any size, right away'), choice('ai', 'AI upscale', 'Adds detail to small or blurry pictures')] },
+  { id: 'method', name: 'Method', choices: [choice('plain', 'Resize', 'Any size, right away'), choice('shape', 'Shape', 'For posts, stories and screens'), choice('ai', 'AI upscale', 'Adds detail to small or blurry pictures')] },
+  { id: 'shape', name: 'Shape', only: { method: 'shape' }, choices: [
+    choice('16:9', '16:9', 'YouTube and TV'), choice('9:16', '9:16', 'Stories and phone screens'), choice('5:4', '5:4', 'Classic photo shape'), choice('4:5', '4:5', 'Instagram posts'), choice('1:1', '1:1', 'Square posts'),
+  ] },
+  { id: 'edges', name: 'To fit that shape', only: { method: 'shape' }, choices: [
+    choice('fill', 'Crop', 'Drag the frame to choose what stays'), choice('blur', 'Blur edges', 'Nothing is cut off'), choice('white', 'White bars', 'Nothing is cut off'),
+  ] },
+  { id: 'pixels', name: 'Resolution', only: { method: 'shape' }, choices: [choice('same', 'Same', 'Keeps all the detail'), choice('1080', '1080p', 'The size most sites ask for')] },
   { id: 'times', name: 'Enlarge', half: true, only: { method: 'ai' }, choices: [choice('2', '2x'), choice('4', '4x')] },
   { id: 'model', name: 'Quality', half: true, only: { method: 'ai' }, choices: [choice('best', 'Best'), choice('fast', 'Fast')] },
   { id: 'percent', name: 'Size', type: 'scale' },
   { id: 'format', name: 'Save as', choices: [choice('same', 'Same type'), choice('jpg', 'JPG'), choice('png', 'PNG'), choice('webp', 'WEBP')] },
+];
+const FRAMES = [
+  { id: 'save', name: 'Save as', choices: [choice('jpg', 'JPG files', 'A folder with every frame'), choice('pdf', 'One PDF', 'One frame per page')] },
+  { id: 'every', name: 'Take a frame every', choices: [
+    choice('10', '10 s', 'For long videos'), choice('1', '1 s', 'One for every second'), choice('0.2', '0.2 s', 'Five for every second'), choice('all', 'Frame', 'All of them. Can be thousands'),
+  ] },
+  JPG[0],
+  { id: 'clip', name: 'Part to use', type: 'clip' },
 ];
 const PRIVACY = [
   { id: 'date', name: 'Date', half: true, choices: [choice('remove', 'Remove'), choice('keep', 'Keep')] },
@@ -125,6 +140,8 @@ const TOOLS = [
     EDIT, { shape: 'same', edges: 'fill', sound: 'keep', quality: 'high', size: 'same' },
     'editor trim trimmer cut shorten crop cropper resize resizer resolution ratio aspect mute silent remove audio 16 9 4 5 1 vertical square tiktok reels shorts instagram youtube animator quick'),
   tool('video', 'MP4', 'GIF', 'Loop a clip anywhere', ['.mp4', '.m4v'], GIF, { width: '480', fps: '15', clip: { from: 0, to: 0 } }, 'animated animation meme loop'),
+  { ...tool('video', 'Video', 'Frames', 'Every moment as a JPG or PDF page', ['.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.asf', '.flv', '.mpg', '.mpeg', '.vob', '.3gp', '.3g2', '.gif'], FRAMES,
+    { save: 'jpg', every: '1', quality: 'best', clip: { from: 0, to: 0 } }, 'frame still stills breakdown break down split extract export screenshot snapshot storyboard picture image photo jpg pdf page'), takes: 'most videos and GIFs' },
   tool('video', 'MOV', 'MP4', 'iPhone and Mac clips for any device', ['.mov'], VIDEO, STILL, 'iphone apple quicktime prores'),
   tool('video', 'MP4', 'MOV', 'Ready for Final Cut and QuickTime', ['.mp4', '.m4v'], VIDEO, STILL, 'apple mac quicktime final cut editing'),
   tool('video', 'MKV', 'MP4', 'Play it on phones and TVs', ['.mkv'], VIDEO, STILL, 'matroska movie film tv'),
@@ -175,9 +192,9 @@ const TOOLS = [
   tool('image', 'BMP', 'PNG', 'Same picture, far smaller', ['.bmp'], [], {}, 'bitmap paint windows picture'),
 
   editor('resize-image', 'Image resizer', 'Resize', 'Resizing', 'image', 'JPG, PNG, HEIC and more',
-    'image', 'Resize', 'Image', 'Resize a picture, or upscale it with AI', ['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.bmp'],
-    RESIZE, { method: 'plain', times: '4', model: 'best', percent: 50, format: 'same' },
-    'resizer resolution pixels dimensions scale bigger smaller larger enlarge reduce increase shrink upscale upscaler upscaling ai 2x 4x enhance sharpen pixelated blurry quality compress photo picture jpg png'),
+    'image', 'Resize', 'Image', 'Resize, change shape, or upscale with AI', ['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.bmp'],
+    RESIZE, { method: 'plain', shape: '16:9', edges: 'fill', pixels: 'same', times: '4', model: 'best', percent: 50, format: 'same' },
+    'resizer resolution pixels dimensions scale bigger smaller larger enlarge reduce increase shrink upscale upscaler upscaling ai 2x 4x enhance sharpen pixelated blurry quality compress photo picture jpg png shape reshape aspect ratio crop cropper 16 9 4 5 1 square vertical instagram story border bars'),
   editor('clean-privacy', 'Privacy cleaner', 'Clean', 'Cleaning', 'privacy', 'JPG, PNG, WEBP, HEIC, AVIF, MP4 and MOV',
     'image', 'Clean', 'Privacy', 'See what a photo or video gives away, and remove it', ['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.heic', '.heif', '.avif', '.mp4', '.m4v', '.mov', '.3gp', '.3g2'],
     PRIVACY, { date: 'remove', name: 'keep' },
