@@ -11,7 +11,9 @@ import path from 'node:path';
 const { make, ff, describe, withNotes } = createRequire(import.meta.url)('../test/samples.js');
 const [exe, given, source] = process.argv.slice(2);
 const work = path.resolve(given), saves = process.env.SAVES || path.join(work, 'saves'), data = exe.startsWith('store:') ? path.join(process.env.APPDATA, 'MorphKit') : path.join(work, 'data'), samples = path.join(work, 'samples');
-// With PROTECTED set, Windows has closed the save folder, and everything has to turn up in Downloads instead.
+// With PROTECTED set, Windows has closed the save folder, and files have to turn up in Downloads instead.
+// MorphKit tries the chosen folder again after a minute. If Windows lets it in by then, that is where files belong.
+// Either way, every file must really be where the window says it is.
 const spare = process.env.PROTECTED ? path.join(os.homedir(), 'Downloads', 'MorphKit') : '';
 const found = () => [saves, spare].filter((d) => d && fs.existsSync(d)).flatMap((d) => fs.readdirSync(d).map((x) => path.join(d, x)));
 fs.rmSync(work, { recursive: true, force: true });
@@ -22,6 +24,7 @@ ff('-i', f('photo.jpg'), '-vf', 'scale=200:-2', f('small.jpg'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const problems = [];
+let refusedAt = 0;
 const port = 9300 + Math.floor(Math.random() * 600);
 const store = exe.startsWith('store:');
 const flags = [`--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'];
@@ -116,7 +119,12 @@ try {
       const made = found().filter((x) => !before.has(x) && !path.basename(x).startsWith('.')).map((x) => (fs.statSync(x).isDirectory() ? path.join(x, fs.readdirSync(x)[0]) : x));
       if (!made.length) throw new Error('nothing was saved');
       const elsewhere = await ev("[...items.values()].map(i=>i.elsewhere||'').at(-1)");
-      if (Boolean(elsewhere) !== Boolean(spare)) throw new Error(`saved in ${elsewhere || 'the chosen folder'}`);
+      const home = elsewhere || saves;
+      if (elsewhere && elsewhere !== spare) throw new Error(`saved in ${elsewhere}`);
+      if (!made.every((x) => x.startsWith(home + path.sep))) throw new Error(`the window says ${home}, but the file is at ${made.join(', ')}`);
+      if (elsewhere) refusedAt ||= began;
+      else if (spare && !(refusedAt && Date.now() - refusedAt > 60000)) throw new Error('Windows did not close the folder, so this proves nothing');
+      if (spare) console.log('      saved in', elsewhere ? 'Downloads' : 'the chosen folder, which Windows has opened again');
       if (elsewhere && tool === 'mp4-gif') { await sleep(500); await shot('saved-elsewhere');
         // The person can still put it in the closed folder themselves, by dragging it there.
         const at = JSON.parse(await ev("(()=>{const r=document.querySelector('.file-name').getBoundingClientRect(),s=devicePixelRatio;return JSON.stringify([Math.round((screenX+r.left+20)*s),Math.round((screenY+r.top+r.height/2)*s)])})()"));
