@@ -155,6 +155,7 @@ function choose(id, instant) {
     rows.clear();
     mine().forEach((i) => drawItem(i, true));
     drawBench();
+    $('files').parentElement.scrollTop = 0;
     if (!instant) morph.set({ tool: tool.id });
   }
   if (!instant && tool.studio) { wanted = true; syncStudio(); } else if (tool.studio || document.body.classList.contains('studio-on')) syncStudio();
@@ -335,6 +336,7 @@ function drawBench() {
   const count = (state) => list.filter((i) => i.state === state).length;
   const working = list.filter(busy), ready = count('ready'), opening = count('opening'), done = count('done');
   $('bench').classList.toggle('has-files', list.length > 0);
+  $('files').style.setProperty('--files', list.length);
   $('drop-title').textContent = list.length ? 'Add more files' : `Drop ${tool.studio ? { image: 'pictures', video: 'videos', audio: 'audio files', privacy: 'photos or videos' }[tool.studio] : tool.from === 'Video' ? 'videos' : `${tool.from} files`} here`;
   const go = $('go');
   const [does, doing] = verbs();

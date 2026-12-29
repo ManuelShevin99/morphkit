@@ -260,8 +260,9 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
 #swap .icon { transition: transform .5s var(--spring); }
 #swap:hover .icon { transform: rotate(180deg); }
 
-/* In short windows this middle part scrolls, so the files and the button below always stay reachable. */
-.bench-body { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 14px -12px 0; padding: 6px 12px 4px; overflow: hidden auto; }
+/* This middle part scrolls when the options need more room, and fades out where there is more below.
+   The folder and the button underneath always stay in view. */
+.bench-body { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 14px -12px 0; padding: 6px 12px 28px; overflow: hidden auto; mask: linear-gradient(#000 calc(100% - 28px), transparent); }
 .drop {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
   flex: 1 1 84px; min-height: 84px; border-radius: 22px; overflow: hidden; text-align: center;
@@ -275,11 +276,12 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
 .drop-words strong { display: block; font-weight: 500; font-size: 15.5px; }
 .drop-words span { display: block; margin-top: 3px; font-size: 13px; color: var(--soft); }
 .bench:not(.has-files) .drop { min-height: 132px; }
-.has-files .drop { flex: 0 0 84px; flex-direction: row; justify-content: flex-start; text-align: left; padding: 0 18px; }
-.has-files .drop-plus { width: 44px; height: 44px; }
+.has-files .drop { flex: 0 0 128px; flex-direction: row; justify-content: flex-start; text-align: left; gap: 18px; padding: 0 22px; }
+.has-files .drop-words strong { font-size: 17px; }
 
 .files { flex: 0 1 0; min-height: 0; list-style: none; padding: 0; overflow: hidden auto; transition: flex-grow .5s var(--spring); }
-.has-files .files { flex: 1 0 130px; margin: 10px -8px 0; padding: 0 8px; }
+/* Every file is in view, up to three and a bit. Longer lists scroll by themselves. */
+.has-files .files { flex: 1 0 min(var(--files) * 62px, 210px); margin: 14px -8px 0; padding: 0 8px; }
 .file { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .4s var(--spring), opacity .25s var(--smooth); }
 .file.away { grid-template-rows: 0fr; opacity: 0; }
 .file > div { min-height: 0; overflow: hidden; }
@@ -301,18 +303,18 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
 .file-actions button:hover { background: var(--raise); color: var(--ink); }
 .file-actions .icon { width: 17px; height: 17px; }
 
-.options { flex: none; display: grid; gap: 14px; margin-top: 16px; }
+.options { flex: none; display: grid; gap: 20px; margin-top: 20px; }
 .options:empty { display: none; }
 .editor .options { grid-template-columns: 1fr 1fr; }
 .editor .options > div { grid-column: 1 / -1; transition: opacity .25s var(--smooth); }
 .editor .options > .half { grid-column: auto; min-width: 0; }
 .editor .options > .off { opacity: .35; }
 .editor .segments button { font-size: 12.5px; }
-.editor.has-files .drop { flex-basis: 60px; min-height: 60px; padding: 0 10px; }
-.editor.has-files .drop-plus { width: 40px; height: 40px; }
+.editor.has-files .drop { flex-basis: 88px; padding: 0 18px; }
+.editor.has-files .drop-plus { width: 46px; height: 46px; }
 .editor.has-files .drop-words span { display: none; }
 .editor .file-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.editor.has-files .files { flex-basis: 70px; }
+.editor.has-files .files { flex-basis: min(var(--files) * 62px, 150px); }
 .editor .file-in { cursor: default; border-radius: 16px; transition: background-color .25s var(--smooth); }
 .editor .file.shown .file-in { background: var(--card); padding-inline: 8px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
@@ -350,7 +352,7 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
 .clip input:disabled { opacity: .5; }
 .clip input::placeholder { color: var(--soft); opacity: 1; }
 
-.bench-foot { margin-top: 12px; }
+.bench-foot { margin-top: 4px; }
 .save-to { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 6px 0 4px; border-radius: 14px; font-size: 13px; color: var(--soft); text-align: left; }
 .save-to span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-to b { font-weight: 500; color: var(--ink); }
@@ -400,7 +402,8 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
 }
 @media (max-height: 740px) {
   .bench-head .pair { font-size: 27px; }
-  .options { gap: 10px; }
+  .options { gap: 16px; }
+  .has-files .drop { flex-basis: 108px; }
 }
 /* On a Mac the window's own buttons sit at the top left. */
 :root[data-mac] .side { padding-top: 50px; }
