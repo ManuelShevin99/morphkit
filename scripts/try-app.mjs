@@ -152,6 +152,12 @@ try {
   await shot('smallest');
   const cut = await ev("JSON.stringify([...document.querySelectorAll('.side *, .bench *')].filter(e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!e.closest('svg')&&e.getBoundingClientRect().width&&(e.getBoundingClientRect().right>innerWidth+1)).map(e=>e.id||e.className))");
   if (cut !== '[]') problems.push(`cut off in the smallest window: ${cut}`);
+  // Last, because the page that opens may cover the window. A test computer may have no Store, and then the website opens.
+  await ev("document.getElementById('updates').click()");
+  await until("document.getElementById('toast').textContent.startsWith('You have MorphKit')", 30, 'the updates page');
+  const told = await ev("document.getElementById('toast').textContent"), version = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package.json'), 'utf8')).version;
+  console.log('updates:', told);
+  if (!told.includes(`${version}. The newest`) || told.includes('Microsoft Store') !== store) problems.push(`the updates button said: ${told}`);
 } catch (e) { problems.push(e.message); await shot('failed'); }
 
 closing = true;

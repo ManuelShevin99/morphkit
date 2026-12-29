@@ -40,6 +40,9 @@ function saveSettings() {
 // Windows' ransomware protection covers Documents, Pictures, Desktop and others, but not these.
 const spares = () => [path.join(app.getPath('downloads'), 'MorphKit'), path.join(app.getPath('home'), 'MorphKit')];
 const folder = () => (settings.folder && fs.existsSync(settings.folder) ? settings.folder : spares()[0]);
+// Where new versions are. MorphKit never goes online itself: these open in the browser or the Store app.
+const STORE = '9P6ZRPQQDDNJ';
+const UPDATES = process.windowsStore ? [`ms-windows-store://pdp/?ProductId=${STORE}`, `https://apps.microsoft.com/detail/${STORE}`] : ['https://github.com/ManuelShevin99/morphkit/releases/latest'];
 const publicSettings = () => ({ ...settings, folder: folder() });
 const send = (channel, value) => { if (win && !win.isDestroyed()) win.webContents.send(channel, value); };
 
@@ -146,7 +149,7 @@ app.on('will-quit', () => { if (engine) { engine.shutdown(); upscaler.close(); }
 /* ---------- Requests from the window ---------- */
 const handle = (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args));
 
-handle('init', () => ({ categories: CATEGORIES, tools: TOOLS, settings: publicSettings(), items: [...engine.items.values()].map((i) => engine.view(i)) }));
+handle('init', () => ({ version: app.getVersion(), store: Boolean(process.windowsStore), categories: CATEGORIES, tools: TOOLS, settings: publicSettings(), items: [...engine.items.values()].map((i) => engine.view(i)) }));
 handle('set', ({ theme, tool, options } = {}) => {
   if (theme === 'light' || theme === 'dark') { settings.theme = theme; nativeTheme.themeSource = theme; if (!MAC) win.setTitleBarOverlay(overlay()); }
   if (byId.has(tool)) { settings.tool = tool; if (options) settings.options[tool] = cleanOptions(byId.get(tool), options); }
@@ -164,6 +167,12 @@ handle('weigh', (id, options, edit) => engine.weigh(id, options, edit));
 handle('prepare', (id) => engine.prepare(id));
 handle('cancel', (id) => engine.cancel(id));
 handle('remove', (id) => engine.remove(id));
+
+// Takes nothing from the window, so it can't be made to open any other page.
+handle('updates', async () => {
+  for (const page of UPDATES) try { await shell.openExternal(page); return true; } catch (e) { console.error(String(e.message)); }
+  return false;
+});
 
 // Only ever opens things MorphKit made, and only if they are media.
 function output(id) {

@@ -18,7 +18,7 @@ MorphKit remembers your theme, the folder you save to, the last tool you used an
 
 ## The internet
 
-MorphKit does not need the internet, and its windows are blocked from going online. The AI upscaler is included in the app and runs on your computer.
+MorphKit does not need the internet, and its windows are blocked from going online. **Check for updates** only opens a page in your browser, or in the Microsoft Store if you installed MorphKit from there. MorphKit itself sends nothing. The AI upscaler is included in the app and runs on your computer.
 
 ## Services that are not part of MorphKit
 
