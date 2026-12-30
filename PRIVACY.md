@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 25 December 2026
+Last updated: 1 January 2027
 
 This policy covers MorphKit, which was called Morph until version 1.5.0.
 
