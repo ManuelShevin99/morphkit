@@ -6,13 +6,15 @@ const { KINDS } = require('./kinds');
 const { drawSvg } = require('./svg');
 const { Upscaler, SCHEME } = require('./upscale');
 const { CATEGORIES, TOOLS, byId, cleanOptions } = require('./tools');
+const { monthsOld } = require('./reminder');
+const { released } = require('../package.json');
 
 const ROOT = path.join(__dirname, '..');
 const MAC = process.platform === 'darwin';
 // Only used when run from the project folder; the packaged app carries its icon inside.
 const iconFile = () => path.join(ROOT, 'build', fs.readdirSync(path.join(ROOT, 'build')).find((f) => /^morph-.*\.ico$/.test(f)) || 'morph.ico');
 let win, engine, upscaler, dragIcon;
-let settings = { theme: 'dark', folder: '', tool: 'mp4-gif', options: {} };
+let settings = { theme: 'dark', folder: '', tool: 'mp4-gif', options: {}, reminded: 0 };
 
 // Previews reach the window through this address only, and only for files that were added.
 protocol.registerSchemesAsPrivileged([{ scheme: 'morph-media', privileges: { standard: true, secure: true, stream: true } },
@@ -31,6 +33,7 @@ function loadSettings() {
   if (saved.theme === 'light' || saved.theme === 'dark') settings.theme = saved.theme;
   if (typeof saved.folder === 'string') settings.folder = saved.folder;
   if (byId.has(saved.tool)) settings.tool = saved.tool;
+  if (Number.isFinite(saved.reminded)) settings.reminded = saved.reminded;
   for (const tool of TOOLS) settings.options[tool.id] = cleanOptions(tool, saved.options && saved.options[tool.id]);
 }
 function saveSettings() {
@@ -149,7 +152,7 @@ app.on('will-quit', () => { if (engine) { engine.shutdown(); upscaler.close(); }
 /* ---------- Requests from the window ---------- */
 const handle = (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args));
 
-handle('init', () => ({ version: app.getVersion(), store: Boolean(process.windowsStore), categories: CATEGORIES, tools: TOOLS, settings: publicSettings(), items: [...engine.items.values()].map((i) => engine.view(i)) }));
+handle('init', () => ({ version: app.getVersion(), released, months: monthsOld({ released, last: settings.reminded, store: Boolean(process.windowsStore) }), store: Boolean(process.windowsStore), categories: CATEGORIES, tools: TOOLS, settings: publicSettings(), items: [...engine.items.values()].map((i) => engine.view(i)) }));
 handle('set', ({ theme, tool, options } = {}) => {
   if (theme === 'light' || theme === 'dark') { settings.theme = theme; nativeTheme.themeSource = theme; if (!MAC) win.setTitleBarOverlay(overlay()); }
   if (byId.has(tool)) { settings.tool = tool; if (options) settings.options[tool] = cleanOptions(byId.get(tool), options); }
@@ -167,6 +170,8 @@ handle('weigh', (id, options, edit) => engine.weigh(id, options, edit));
 handle('prepare', (id) => engine.prepare(id));
 handle('cancel', (id) => engine.cancel(id));
 handle('remove', (id) => engine.remove(id));
+
+handle('reminded', () => { settings.reminded = Date.now(); saveSettings(); });
 
 // Takes nothing from the window, so it can't be made to open any other page.
 handle('updates', async () => {

@@ -476,6 +476,14 @@ function drawUpdates({ version, store }) {
     else toast(`You have MorphKit ${version}. ${store ? 'The Microsoft Store' : 'Your browser'} couldn’t be opened. New versions are at github.com/ManuelShevin99/morphkit`, 12000);
   };
 }
+// Only by the computer's own clock: MorphKit can't know whether there is a newer version.
+function remind(months) {
+  $('reminder-text').textContent = `This version of MorphKit is ${months < 12 ? `${months} months` : 'over a year'} old.`;
+  $('reminder').hidden = false;
+  $('reminder-close').onclick = () => { $('reminder').hidden = true; };
+  $('reminder-check').onclick = () => { $('reminder').hidden = true; $('updates').click(); };
+  morph.reminded();
+}
 const place = (folder) => folder.split(/[\\/]/).filter(Boolean).slice(-2).join(' › ');
 function drawFolder(folder) {
   told = '';
@@ -497,5 +505,6 @@ $('folder').onclick = async () => drawFolder(await morph.chooseFolder());
   start.items.forEach((i) => items.set(i.id, i));
   choose(settings.tool, true);
   arrange();
+  if (start.months) remind(start.months);
   document.body.dataset.ready = '1';
 })();

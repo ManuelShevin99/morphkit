@@ -150,10 +150,16 @@ try {
   if (process.env.WATCH) console.log('window is', seen, 'in front', await ev('document.hasFocus()'));
   if (seen === 'visible' && await ev(off) > 1) problems.push('the sidebar highlight is in the wrong place after the window changed size');
   await shot('smallest');
+  // A new version mustn't call itself old. Then the reminder is shown on purpose, to see that it works.
+  const { released, months } = await ev('morph.init()'), wanted = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package.json'), 'utf8')).released;
+  if (released !== wanted || months || !await ev("document.getElementById('reminder').hidden")) problems.push(`the reminder is wrong: ${released}, ${months}`);
+  await ev('remind(2)'); await sleep(900); await shot('reminder');
+  const box = JSON.parse(await ev("(()=>{const r=document.getElementById('reminder').getBoundingClientRect();return JSON.stringify([r.left,r.right,r.height,document.getElementById('bench').getBoundingClientRect().left])})()"));
+  if (box[0] < 0 || box[1] > box[3] || box[2] > 60) problems.push(`the reminder doesn't fit: ${box}`);
   const cut = await ev("JSON.stringify([...document.querySelectorAll('.side *, .bench *')].filter(e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!e.closest('svg')&&e.getBoundingClientRect().width&&(e.getBoundingClientRect().right>innerWidth+1)).map(e=>e.id||e.className))");
   if (cut !== '[]') problems.push(`cut off in the smallest window: ${cut}`);
   // Last, because the page that opens may cover the window. A test computer may have no Store, and then the website opens.
-  await ev("document.getElementById('updates').click()");
+  await ev("document.getElementById('reminder-check').click()");
   await until("document.getElementById('toast').textContent.startsWith('You have MorphKit')", 30, 'the updates page');
   const told = await ev("document.getElementById('toast').textContent"), version = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package.json'), 'utf8')).version;
   console.log('updates:', told);

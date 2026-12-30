@@ -8,7 +8,7 @@ A free, open-source file converter for Windows and Mac. Everything happens on yo
 
 **Windows:** [get MorphKit from the Microsoft Store](https://apps.microsoft.com/detail/9P6ZRPQQDDNJ). This is the easiest way: Microsoft signs it and the Store keeps it up to date.
 
-**Mac, or Windows without the Store:** get the newest file from the [Releases page](https://github.com/ManuelShevin99/morphkit/releases/latest).
+**Mac, or Windows without the Store:** get the newest file from the [Releases page](https://github.com/ManuelShevin99/morphkit/releases/latest). This version doesn't update itself. To get an email about new versions, sign in to GitHub and choose **Watch > Custom > Releases** at the top of this page.
 
 | Your computer | File |
 |---|---|

@@ -373,6 +373,14 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
 .go.finished { background: var(--pill); color: var(--pill-ink); }
 .go.finished::after { content: ''; position: absolute; inset: -4px; z-index: -2; border-radius: 31px; padding: 2.5px; background: conic-gradient(from var(--turn), transparent 5%, var(--accent) 30%, #ff7ad9 45%, var(--accent) 60%, transparent 85%); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: sweep 2.4s var(--smooth) both; }
 
+/* Over the middle column, so it never covers the button that starts the work. */
+.reminder { position: fixed; left: calc(50% + 220px / 2 - 404px / 2); bottom: 28px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 40px); padding: 10px 10px 10px 20px; border-radius: 27px; background: var(--panel); box-shadow: var(--lift), inset 0 0 0 1px var(--line); transform: translateX(-50%); animation: remind .5s var(--spring); }
+.reminder[hidden] { display: none; }
+.reminder p { margin-right: 8px; }
+.reminder .ghost { flex: none; }
+.reminder .round { flex: none; width: 34px; height: 34px; background: none; color: var(--soft); }
+.reminder .round:hover { background: var(--raise); color: var(--ink); }
+@keyframes remind { from { opacity: 0; transform: translate(-50%, 16px); } }
 .toast { position: fixed; left: 50%; bottom: 28px; max-width: 460px; padding: 13px 20px; border-radius: 24px; background: var(--pill); color: var(--pill-ink); font-weight: 500; box-shadow: var(--lift); opacity: 0; transform: translate(-50%, 16px); pointer-events: none; transition: transform .45s var(--spring), opacity .25s var(--smooth); }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
@@ -393,6 +401,7 @@ kbd { font: 500 11.5px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-s
   .nav-label { height: 1px; margin: 10px 14px; overflow: hidden; background: var(--line); color: transparent; }
   .nav-item, .side-foot .ghost { justify-content: center; padding-inline: 0; }
   .search { flex-basis: 220px; min-width: 150px; }
+  .reminder { left: calc(50% + 84px / 2 - 372px / 2); }
   .search kbd { display: none; }
 }
 @media (max-height: 760px) {
