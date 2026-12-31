@@ -1,7 +1,8 @@
 {
   "name": "morphkit",
   "productName": "MorphKit",
-  "version": "1.6.0",
+  "version": "1.6.1",
+  "released": "2027-01-01",
   "description": "Convert videos, audio, pictures and PDFs on your own computer.",
   "author": "MorphKit",
   "license": "MIT",

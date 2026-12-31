@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 25 December 2026
+Last updated: 1 January 2027
 
 This policy covers MorphKit, which was called Morph until version 1.5.0.
 
@@ -14,11 +14,11 @@ This policy covers MorphKit, which was called Morph until version 1.5.0.
 
 ## What is kept on your computer
 
-MorphKit remembers your theme, the folder you save to, the last tool you used and the options you chose. This stays on your computer.
+MorphKit remembers your theme, the folder you save to, the last tool you used and the options you chose. If you didn't get it from the Microsoft Store, it also remembers when it last suggested looking for updates. This stays on your computer.
 
 ## The internet
 
-MorphKit does not need the internet, and its windows are blocked from going online. The AI upscaler is included in the app and runs on your computer.
+MorphKit does not need the internet, and its windows are blocked from going online. **Check for updates** only opens a page in your browser, or in the Microsoft Store if you installed MorphKit from there. The suggestion to look for updates goes by your computer's clock. MorphKit itself sends nothing. The AI upscaler is included in the app and runs on your computer.
 
 ## Services that are not part of MorphKit
 

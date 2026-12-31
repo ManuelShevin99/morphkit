@@ -467,6 +467,23 @@ $('theme').onclick = () => {
   morph.set({ theme: settings.theme });
   if (calm.matches || !document.startViewTransition) drawTheme(); else document.startViewTransition(drawTheme).ready.catch(() => {}); // skipped when the window is hidden
 };
+// The page shows the newest version, so the version this is has to be easy to see.
+function drawUpdates({ version, store }) {
+  const where = store ? 'the Microsoft Store' : 'your browser';
+  $('updates').title = `Check for updates. You have MorphKit ${version}`;
+  $('updates').onclick = async () => {
+    if (await morph.updates()) toast(`You have MorphKit ${version}. The newest version is shown in ${where}.`, 9000);
+    else toast(`You have MorphKit ${version}. ${store ? 'The Microsoft Store' : 'Your browser'} couldn’t be opened. New versions are at github.com/ManuelShevin99/morphkit`, 12000);
+  };
+}
+// Only by the computer's own clock: MorphKit can't know whether there is a newer version.
+function remind(months) {
+  $('reminder-text').textContent = `This version of MorphKit is ${months < 12 ? `${months} months` : 'over a year'} old.`;
+  $('reminder').hidden = false;
+  $('reminder-close').onclick = () => { $('reminder').hidden = true; };
+  $('reminder-check').onclick = () => { $('reminder').hidden = true; $('updates').click(); };
+  morph.reminded();
+}
 const place = (folder) => folder.split(/[\\/]/).filter(Boolean).slice(-2).join(' › ');
 function drawFolder(folder) {
   told = '';
@@ -481,11 +498,13 @@ $('folder').onclick = async () => drawFolder(await morph.chooseFolder());
   ({ tools, categories, settings } = start);
   drawTheme();
   drawFolder(settings.folder);
+  drawUpdates(start);
   buildNav();
   buildCards();
   startStudio();
   start.items.forEach((i) => items.set(i.id, i));
   choose(settings.tool, true);
   arrange();
+  if (start.months) remind(start.months);
   document.body.dataset.ready = '1';
 })();

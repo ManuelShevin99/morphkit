@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('morph', {
   cancel: call('cancel'),
   remove: call('remove'),
   open: call('open'),
+  updates: call('updates'),
+  reminded: call('reminded'),
   reveal: call('reveal'),
   drag: (id) => ipcRenderer.send('drag', id),
   onItem: on('item'),
